@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Tests for engine.sh using stub claude/agy binaries (no real model calls).
+# shellcheck source=lib.sh
+. "$(dirname "$0")/lib.sh"
+
+ENGINE="$LOOPKIT_DIR/engine.sh"
+cd "$T" || exit 1
+echo "say hi" >prompt.md
+export LOOP_LOG_DIR="$T/logs"
+
+# Stubs record their argv and behave according to STUB_<ENGINE>_MODE: ok | ratelimit | fail | json
+for e in claude agy; do
+  stub "$e" "printf '%s\n' \"\$@\" >\"$T/$e.args\"
+mode_var=STUB_$(echo "$e" | tr '[:lower:]' '[:upper:]')_MODE
+case \"\${!mode_var:-ok}\" in
+  ok) echo \"$e-ok\" ;;
+  json) echo '{\"result\":\"hi\",\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}' ;;
+  ratelimit) echo 'Error: 429 Too Many Requests: rate limit exceeded' >&2; exit 1 ;;
+  fail) echo 'boom: unrelated error' >&2; exit 3 ;;
+esac"
+done
+
+reset() { rm -f "$T"/claude.args "$T"/agy.args "$LOOP_LOG_DIR/traces.jsonl"; }
+traces() { cat "$LOOP_LOG_DIR/traces.jsonl" 2>/dev/null; }
+
+echo "== argument validation"
+"$ENGINE" >/dev/null 2>&1; expect_rc 2 $? "no arguments -> usage"
+"$ENGINE" gpt default prompt.md >/dev/null 2>&1; expect_rc 2 $? "unknown engine rejected"
+"$ENGINE" claude default prompt.md turbo >/dev/null 2>&1; expect_rc 2 $? "unknown tier rejected"
+"$ENGINE" claude default missing.md >/dev/null 2>&1; expect_rc 2 $? "missing prompt file rejected"
+OUTPUT_FORMAT=xml "$ENGINE" claude default prompt.md >/dev/null 2>&1; expect_rc 2 $? "bad OUTPUT_FORMAT rejected"
+
+echo "== claude fast tier, success"
+reset
+out="$(LOOP_PHASE=test MAX_TURNS=3 MAX_BUDGET_USD=0.50 "$ENGINE" claude default prompt.md fast 2>/dev/null)"; rc=$?
+expect_rc 0 "$rc" "claude ok"
+expect_contains "$out" "claude-ok" "output passed through"
+args="$(cat "$T/claude.args")"
+expect_contains "$args" "sonnet" "fast tier uses sonnet"
+expect_contains "$args" "say hi" "prompt text passed with -p"
+expect_contains "$args" "--max-turns" "MAX_TURNS passed"
+expect_contains "$args" "--max-budget-usd" "MAX_BUDGET_USD passed"
+[ ! -f "$T/agy.args" ] && ok "no fallback call on success" || bad "agy called on success"
+t="$(traces)"
+[ "$(wc -l <<<"$t")" -eq 1 ] && ok "one trace line" || bad "trace lines: $(wc -l <<<"$t")"
+expect_contains "$t" '"engine":"claude"' "trace engine"
+expect_contains "$t" '"model":"sonnet"' "trace model"
+expect_contains "$t" '"phase":"test"' "trace phase"
+expect_contains "$t" '"fallback":false' "trace fallback=false"
+expect_contains "$t" '"result":"ok"' "trace result ok"
+
+echo "== agy high tier flags"
+reset
+out="$("$ENGINE" agy plan prompt.md high 2>/dev/null)"; rc=$?
+expect_rc 0 "$rc" "agy ok"
+args="$(cat "$T/agy.args")"
+expect_contains "$args" "gemini-4-neon-high" "high tier uses gemini-4-neon-high"
+expect_contains "$args" "--print-timeout" "PRINT_TIMEOUT passed"
+expect_contains "$args" "--mode" "profile 'plan' becomes --mode"
+
+echo "== rate limit on claude -> one fallback to agy at the same tier"
+reset
+out="$(STUB_CLAUDE_MODE=ratelimit LOOP_PHASE=fb "$ENGINE" claude default prompt.md fast 2>"$T/err")"; rc=$?
+expect_rc 0 "$rc" "fallback succeeds"
+expect_contains "$out" "agy-ok" "fallback output returned"
+expect_contains "$(cat "$T/err")" "falling back once to agy" "fallback announced on stderr"
+expect_contains "$(cat "$T/agy.args")" "gemini-3.8-flash-medium" "fallback keeps fast tier"
+t="$(traces)"
+[ "$(wc -l <<<"$t")" -eq 2 ] && ok "two trace lines" || bad "trace lines: $(wc -l <<<"$t")"
+expect_contains "$(sed -n 1p <<<"$t")" '"result":"error"' "primary traced as error"
+expect_contains "$(sed -n 2p <<<"$t")" '"fallback":true' "fallback traced"
+expect_contains "$(sed -n 2p <<<"$t")" '"engine":"agy"' "fallback engine traced"
+
+echo "== both engines rate limited -> failure, no third attempt"
+reset
+STUB_CLAUDE_MODE=ratelimit STUB_AGY_MODE=ratelimit "$ENGINE" claude default prompt.md >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 0 ] && ok "fails when both are limited (exit $rc)" || bad "should fail"
+[ "$(traces | wc -l)" -eq 2 ] && ok "exactly one fallback" || bad "trace lines: $(traces | wc -l)"
+
+echo "== non-rate-limit error -> no fallback"
+reset
+STUB_CLAUDE_MODE=fail "$ENGINE" claude default prompt.md >/dev/null 2>&1; rc=$?
+expect_rc 3 "$rc" "original exit code returned"
+[ ! -f "$T/agy.args" ] && ok "agy not called" || bad "agy called on non-quota error"
+
+echo "== JSON output: tokens and cost traced"
+reset
+STUB_CLAUDE_MODE=json OUTPUT_FORMAT=json "$ENGINE" claude default prompt.md >/dev/null 2>&1
+t="$(traces)"
+expect_contains "$t" '"tokens":15' "tokens summed"
+expect_contains "$t" '"cost_usd":0.0123' "cost recorded"
+
+finish

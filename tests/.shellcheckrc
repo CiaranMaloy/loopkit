@@ -1,0 +1,4 @@
+# loopkit tests: `cond && ok ... || bad ...` is safe because ok() always returns 0.
+disable=SC2015
+source-path=SCRIPTDIR
+external-sources=true
