@@ -78,6 +78,8 @@ grep -qF 'mcr.microsoft.com/playwright/mcp' "$SKILL/SKILL.md" && grep -qF 'mcr\.
 grep -qF 'install them instead of skipping this phase' "$SKILL/SKILL.md" && bad "missing Playwright still says open a needs-human issue" || ok "no needs-human issue just for missing host Playwright"
 grep -qF '5–20 real cases, sized to the app' "$SKILL/SKILL.md" && grep -qF '5–20' "$SKILL/references/project-scaffold.md" && ! grep -qE '10[–-]20' <<<"$ALL" && ok "golden: 5-20 real cases, sized to the app" || bad "golden size not updated"
 grep -q 'LOOP_AUTHOR_ENGINE' "$LOOPKIT_DIR/engine.sh" && grep -q 'LOOP_AUTHOR_ENGINE' "$LOOPKIT_DIR/review.sh" && grep -qF 'stops instead of falling back' "$SKILL/SKILL.md" && ok "engine.sh/review.sh enforce no self-review on fallback" || bad "no-self-review fallback rule missing"
+grep -qF -- '--permission-mode auto' "$LOOPKIT_DIR/engine.sh" && grep -qF 'host is set up with `"$HOME/work/loopkit/install-host.sh"`' "$SKILL/SKILL.md" \
+  && grep -qF 'still apply in auto mode' "$SKILL/SKILL.md" && ok "auto mode: engine flag, install-host.sh onboarding step, deny rules + hook still apply" || bad "auto-mode docs/flag missing"
 grep -q 'prune.sh' "$LOOPKIT_DIR/engine.sh" && ok "engine.sh runs prune.sh" || bad "engine.sh does not prune"
 grep -q 'triage.md' "$LOOPKIT_DIR/gate1-check.sh" && grep -q 'triage.md` has no FIX items' "$SKILL/SKILL.md" && ok "Gate 1 checks triage.md" || bad "Gate 1 triage check missing"
 grep -q 'changelog.sh' "$SKILL/SKILL.md" && grep -q 'changelog.sh' "$SKILL/references/gates-and-checks.md" && ok "promotion PR carries changelog.sh output" || bad "changelog missing from promotion PR"

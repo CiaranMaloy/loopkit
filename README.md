@@ -11,7 +11,7 @@ Run `./test-all.sh` after any change.
 ## Components
 | File | Purpose |
 |---|---|
-| `engine.sh` | Unified runner for `claude -p` / `agy -p` with `high`/`fast` model tiers, automatic quota fallback, turn/spend caps, and JSONL traces in `.loop/traces.jsonl`; runs `prune.sh` first. A fallback that would make the author (`LOOP_AUTHOR_ENGINE`) review its own work stops (exit 75) and notifies instead. |
+| `engine.sh` | Unified runner for `claude -p` / `agy -p` with `high`/`fast` model tiers, automatic quota fallback, turn/spend caps, and JSONL traces in `.loop/traces.jsonl`; runs `prune.sh` first. A fallback that would make the author (`LOOP_AUTHOR_ENGINE`) review its own work stops (exit 75) and notifies instead. claude always runs with `--permission-mode auto`. |
 | `review.sh` | The three cross-model passes (`agy` <-> `claude`), each writing one file to `.loop/runs/<run-id>/`: one combined code review (`review.md`), one user audit with Playwright + axe-core (`--user-audit`, `user-audit.md`), and triage into FIX/DEFER/DROP (`--triage`, `triage.md`, `BACKLOG.md`, PR body). Review and user audit run `make check` first; the user audit falls back to the `mcr.microsoft.com/playwright/mcp` image and never targets production ports. |
 | `prune.sh` | Keeps the last 3 runs in `.loop/runs` and the last 2 dated folders in `~/work/loopkit-audit`. |
 | `changelog.sh` | Changelog for the `staging` -> `main` promotion PR: one line per squash-merged PR since the last promotion. |
@@ -31,5 +31,6 @@ Run `./test-all.sh` after any change.
 | `gate1-check.sh` | Report-only Gate 1 check for a PR: `make check`, no FIX items left in the run's `triage.md`, and `bot-merge.sh --dry-run` (never merges). |
 | `staging-check.sh` | After `bot-merge.sh`: waits for the `deploy-staging` run, checks the staging health URL, notifies the human with the link and a summary. |
 | `bot-merge.sh` | The only script that uses the bot token; squash-merges into `staging` only. Uses `GH_BOT_TOKEN`, else the ambient `gh` login; either must not be the human and must have Write, not Admin. |
+| `install-host.sh` | Host setup, run once by the human: merges `"permissions.defaultMode": "auto"` into `~/.claude/settings.json` (keeps other keys, backs up, prints a diff; changes nothing without `--apply`). |
 | `test-all.sh` | Runs shellcheck and every `tests/test-*.sh`. |
 | `Makefile.template` | Gate 1 `make lint` (`pre-commit run --all-files`, then `pylint` duplicate-code, `bandit`, `semgrep`) and `make test` (+ `pytest`, `pip-audit`, `noqa-count`, `golden`). |

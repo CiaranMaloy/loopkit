@@ -101,6 +101,26 @@ t="$(traces)"
 expect_contains "$t" '"tokens":19421' "tokens = input + output + cache creation + cache reads (2+4+9972+9443)"
 expect_contains "$t" '"cache_tokens":19415' "cache_tokens recorded separately"
 
+echo "== claude always runs with --permission-mode auto (headless runs never depend on settings)"
+has_auto() { grep -A1 -x -- '--permission-mode' "$T/claude.args" 2>/dev/null | grep -qx auto; }
+reset
+"$ENGINE" claude default prompt.md high >/dev/null 2>&1
+has_auto && ok "author/default call passes --permission-mode auto" || bad "claude call lacks --permission-mode auto: $(tr '\n' ' ' <"$T/claude.args")"
+reset
+printf '{}' >"$T/profile.json"
+"$ENGINE" claude "$T/profile.json" prompt.md fast >/dev/null 2>&1
+has_auto && ok "call with a settings profile still passes --permission-mode auto" || bad "profile call lacks --permission-mode auto"
+reset
+LOOP_AUTHOR_ENGINE=agy LOOP_PHASE=review "$ENGINE" claude default prompt.md high >/dev/null 2>&1
+has_auto && ok "reviewer call passes --permission-mode auto" || bad "reviewer call lacks --permission-mode auto"
+reset
+STUB_AGY_MODE=ratelimit "$ENGINE" agy default prompt.md high >/dev/null 2>&1
+has_auto && ok "fallback-to-claude call passes --permission-mode auto" || bad "fallback call lacks --permission-mode auto"
+[ "$(grep -cx -- '--permission-mode' "$T/claude.args")" -eq 1 ] && ok "flag passed exactly once" || bad "flag count: $(grep -cx -- '--permission-mode' "$T/claude.args")"
+reset
+"$ENGINE" agy default prompt.md high >/dev/null 2>&1
+grep -qx -- '--permission-mode' "$T/agy.args" && bad "agy got a claude-only flag" || ok "agy is not given --permission-mode"
+
 echo "== quota fallback never makes the author review its own work"
 reset
 printf 'NTFY_URL=http://ntfy.invalid/loop\n' >"$T/notify.env"; chmod 600 "$T/notify.env"

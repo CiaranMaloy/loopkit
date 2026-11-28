@@ -167,7 +167,9 @@ run_engine() {
   prompt_text="$(cat "$prompt_file")"
 
   if [ "$engine" = "claude" ]; then
-    local -a cmd=(claude -p "$prompt_text" --model "$model")
+    # Always auto mode: headless runs never depend on ~/.claude/settings.json. Deny rules and
+    # the repo's PreToolUse hook (protect-config.sh) still apply in auto mode.
+    local -a cmd=(claude -p "$prompt_text" --model "$model" --permission-mode auto)
     [ "$OUTPUT_FORMAT" = "json" ] && cmd+=(--output-format json)
     [ -n "$MAX_TURNS" ] && cmd+=(--max-turns "$MAX_TURNS")
     [ -n "$MAX_BUDGET_USD" ] && cmd+=(--max-budget-usd "$MAX_BUDGET_USD")

@@ -13,7 +13,7 @@ VERBOSE=0
 
 SCRIPTS=(engine.sh review.sh human-queue.sh notify.sh checkpoint.sh golden.sh noqa-count.sh
   protect-config.sh post-edit-lint.sh stop-check.sh check-repo-rules.sh gate1-check.sh
-  bot-merge.sh check-live.sh staging-check.sh install-git-hooks.sh pre-push prune.sh changelog.sh
+  bot-merge.sh check-live.sh staging-check.sh install-git-hooks.sh pre-push prune.sh changelog.sh install-host.sh
   test-all.sh)
 TEMPLATES=(Makefile.template pre-commit-config.yaml.template)
 FAILS=0
