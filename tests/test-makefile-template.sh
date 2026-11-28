@@ -89,10 +89,14 @@ expect_rc 0 "$rc" "make test passes on clean repo"
 out="$(cat "$T/out")"
 expect_contains "$out" "pip-audit: no declared runtime dependencies" "pip-audit skipped without declared deps"
 expect_not_contains "$out" "Failed" "no pre-commit hook failed"
+mk check >/dev/null 2>&1; expect_rc 0 $? "make check (what CI runs) passes on clean repo"
 
 echo "== each level-3 check fails the build on its own"
 printf 'import os\n' >>app.py
 fails_with lint '^ruff check.*Failed' "ruff check: unused import"
+mk check >"$T/out" 2>&1; rc=$?
+[ "$rc" -ne 0 ] && grep -qE '^ruff check.*Failed' "$T/out" && ! grep -qE 'passed|collected' "$T/out" \
+  && ok "make check stops at the lint failure (pytest never runs)" || bad "make check did not stop at lint (rc=$rc)"
 reset_repo
 
 printf 'x = [1,2]\n' >>app.py

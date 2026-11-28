@@ -57,6 +57,9 @@ grep -q 'after \*\*2 iterations\*\*' "$SKILL/SKILL.md" && ok "fix loop: max 2 it
 grep -q 'One task per PR into `staging`' "$SKILL/SKILL.md" && ok "one task per PR into staging" || bad "one-task-per-PR rule missing"
 grep -q 'last 3 runs' "$SKILL/SKILL.md" && grep -q 'LOOP_KEEP_RUNS:-3' "$LOOPKIT_DIR/prune.sh" && grep -q 'last 2 dated folders' "$SKILL/SKILL.md" && grep -q 'LOOP_KEEP_AUDITS:-2' "$LOOPKIT_DIR/prune.sh" \
   && ok "prune limits match (3 runs, 2 audit folders)" || bad "prune limits differ"
+grep -qE '^check: test$' "$LOOPKIT_DIR/Makefile.template" && grep -qF 'any(. == "check")' "$LOOPKIT_DIR/check-repo-rules.sh" \
+  && ! grep -qF 'any(. == "test")' "$LOOPKIT_DIR/check-repo-rules.sh" && grep -qF '`check` status check' "$SKILL/references/gates-and-checks.md" \
+  && ok "required check is 'check' (make check) in template, check-repo-rules.sh and docs" || bad "required check name differs between template, check-repo-rules.sh and docs"
 grep -q 'prune.sh' "$LOOPKIT_DIR/engine.sh" && ok "engine.sh runs prune.sh" || bad "engine.sh does not prune"
 grep -q 'triage.md' "$LOOPKIT_DIR/gate1-check.sh" && grep -q 'triage.md` has no FIX items' "$SKILL/SKILL.md" && ok "Gate 1 checks triage.md" || bad "Gate 1 triage check missing"
 grep -q 'changelog.sh' "$SKILL/SKILL.md" && grep -q 'changelog.sh' "$SKILL/references/gates-and-checks.md" && ok "promotion PR carries changelog.sh output" || bad "changelog missing from promotion PR"

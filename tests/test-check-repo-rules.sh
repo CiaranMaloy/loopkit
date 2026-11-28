@@ -45,16 +45,16 @@ good_fixtures() {
  "bypass_actors":[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}],
  "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
   {"type":"pull_request","parameters":{"required_approving_review_count":1,"require_code_owner_review":true,"required_review_thread_resolution":true,"allowed_merge_methods":["merge","squash"]}},
-  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"test"}]}}]}
+  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"check"}]}}]}
 J
   cat >"$F/rs-staging.json" <<'J'
 {"name":"protect-staging","enforcement":"active","conditions":{"ref_name":{"include":["refs/heads/staging"]}},
  "bypass_actors":[],
  "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
   {"type":"pull_request","parameters":{"required_approving_review_count":0,"allowed_merge_methods":["squash"]}},
-  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"test"}]}}]}
+  {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"required_status_checks":[{"context":"check"}]}}]}
 J
-  echo '{"check_runs":[{"name":"test"}]}' >"$F/checks.json"
+  echo '{"check_runs":[{"name":"check"}]}' >"$F/checks.json"
   jq -n --arg c "$(printf '/.github/ @o\n/pyproject.toml @o\n/.agents/ @o\n/.claude/ @o\n/Makefile @o\n' | base64 -w0)" '{content:$c}' >"$F/codeowners.json"
   echo '{"errors":[]}' >"$F/co-errors.json"
   jq -n '[ "needs-human","human:decision","human:secret","human:account","human:test","human:merge","approved","bug" ] | map({name:.})' >"$F/labels.json"
@@ -93,6 +93,16 @@ expect_contains "$out" "FAIL  protect-main: merge commits allowed" "ruleset with
 expect_contains "$out" "FAIL  protect-staging: restrict deletions on" "staging deletable flagged"
 expect_contains "$out" "FAIL  ambient gh login (what agents use): fine-grained token — classic token with role=admin" "classic token on an Admin bot is a FAIL"
 expect_contains "$out" "FAIL  GH_BOT_TOKEN exported" "missing bot token flagged"
+
+echo "== the required check is named 'check' (make check), not the old 'test'"
+good_fixtures
+sed -i 's/{"context":"check"}/{"context":"test"}/' "$F/rs-main.json" "$F/rs-staging.json"
+echo '{"check_runs":[{"name":"test"}]}' >"$F/checks.json"
+out="$(GH_BOT_TOKEN=github_pat_fake "$CRR" o/r)"; rc=$?
+expect_rc 1 "$rc" "old 'test' check name fails"
+expect_contains "$out" "FAIL  protect-main: 'check' status check required" "protect-main still requires 'test'"
+expect_contains "$out" "FAIL  protect-staging: 'check' status check required" "protect-staging still requires 'test'"
+expect_contains "$out" "FAIL  a 'check' check has reported on main" "no 'check' run on main"
 
 echo "== classic token: WARN only when Write (not Admin) and expiring"
 good_fixtures

@@ -56,7 +56,7 @@ pylint --disable=all --enable=duplicate-code --min-similarity-lines=8 --fail-und
 |---|---|---|---|
 | **Level 1: After each edit** | `PostToolUse` on file edit/write | `ruff format` + `ruff check --fix` on the edited `.py` file | `$HOME/work/loopkit/post-edit-lint.sh` |
 | **Level 2: End of each turn** | `Stop` hook | `ruff check` + `mypy --strict` + changed-file `pytest`, capped at 20 lines | `$HOME/work/loopkit/stop-check.sh` |
-| **Level 3: Commit / Pre-review / CI** | `make test` | Full `make lint` (`ruff`, `mypy --strict`, `pylint` duplicate-code, `bandit`, `semgrep`, `shellcheck`, `hadolint`, `gitleaks`) + `pytest` + `pip-audit` + `noqa-count.sh` + `golden.sh` | `Makefile` (from `$HOME/work/loopkit/Makefile.template`) + `.github/workflows/ci.yml` |
+| **Level 3: Commit / Pre-review / CI** | `make test` | Full `make lint` (`ruff`, `mypy --strict`, `pylint` duplicate-code, `bandit`, `semgrep`, `shellcheck`, `hadolint`, `gitleaks`) + `pytest` + `pip-audit` + `noqa-count.sh` + `golden.sh` | `Makefile` (from `$HOME/work/loopkit/Makefile.template`) + `.github/workflows/ci.yml` (one job named `check`, the required status check, running `make check` = lint then tests) |
 
 ---
 

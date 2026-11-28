@@ -18,7 +18,7 @@ SEMGREP_CONFIG ?= p/default
 PY_FILES := $(shell git ls-files --cached --others --exclude-standard -- '*.py' 2>/dev/null)
 PY_SRC := $(filter-out tests/% golden/%,$(PY_FILES))
 
-.PHONY: lint audit test golden noqa-count
+.PHONY: lint audit test check golden noqa-count
 
 # Gate 1a: static analysis, formatting, strict types, duplicate code, security & secrets.
 # `pre-commit run --all-files` runs .pre-commit-config.yaml (from
@@ -50,6 +50,10 @@ test: lint
 	$(MAKE) audit
 	$(MAKE) noqa-count
 	$(MAKE) golden
+
+# What CI runs: the required GitHub status check is the job named `check`, which runs
+# `make check`. `make test` already starts with `make lint`, so check is lint then tests.
+check: test
 ```
 
 *(Copy it as-is: checks that do not apply — no `Dockerfile`, no shell scripts, no declared dependencies — print a skip line instead of failing. Set `SEMGREP_CONFIG` to a local rules file to run offline.)*

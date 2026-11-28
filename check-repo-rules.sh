@@ -68,7 +68,7 @@ else
     "required_approving_review_count=$(q "$M" '[.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count][0]')"
   check "protect-main: code-owner review required" "$(q "$M" '[.rules[] | select(.type == "pull_request") | .parameters.require_code_owner_review] | any(. == true)')" "require_code_owner_review is off"
   check "protect-main: conversation resolution required" "$(q "$M" '[.rules[] | select(.type == "pull_request") | .parameters.required_review_thread_resolution] | any(. == true)')" "required_review_thread_resolution is off"
-  check "protect-main: 'test' status check required" "$(q "$M" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | any(. == "test")')"
+  check "protect-main: 'check' status check required" "$(q "$M" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | any(. == "check")')"
   check "protect-main: force pushes blocked" "$(q "$M" 'any(.rules[]; .type == "non_fast_forward")')"
   check "protect-main: deletion blocked" "$(q "$M" 'any(.rules[]; .type == "deletion")')"
   check "protect-main: merge commits allowed" "$(q "$M" '[.rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods // ["merge","squash","rebase"]] | any(index("merge"))')" "ruleset does not allow 'merge'"
@@ -87,7 +87,7 @@ else
   check "protect-staging: targets staging" "$(q "$S" '[.conditions.ref_name.include[]?] | any(. == "refs/heads/staging")')"
   check "protect-staging: pull request required" "$(q "$S" 'any(.rules[]; .type == "pull_request")')"
   check "protect-staging: 0 approvals" "$(q "$S" '[.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count] | any(. == 0)')"
-  check "protect-staging: 'test' status check required" "$(q "$S" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | any(. == "test")')"
+  check "protect-staging: 'check' status check required" "$(q "$S" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | any(. == "check")')"
   check "protect-staging: branch must be up to date" "$(q "$S" '[.rules[] | select(.type == "required_status_checks") | .parameters.strict_required_status_checks_policy] | any(. == true)')"
   check "protect-staging: force pushes blocked" "$(q "$S" 'any(.rules[]; .type == "non_fast_forward")')"
   check "protect-staging: restrict deletions on" "$(q "$S" 'any(.rules[]; .type == "deletion")')"
@@ -100,8 +100,8 @@ else
 fi
 
 echo "== CI"
-check "a 'test' check has reported on main" "$(ghget "repos/$REPO/commits/main/check-runs" --jq '[.check_runs[].name] | any(. == "test")' || echo false)" \
-  "required check 'test' has never run on main; PRs would block forever"
+check "a 'check' check has reported on main" "$(ghget "repos/$REPO/commits/main/check-runs" --jq '[.check_runs[].name] | any(. == "check")' || echo false)" \
+  "required check 'check' has never run on main; PRs would block forever"
 
 echo "== CODEOWNERS"
 CO="$(ghget "repos/$REPO/contents/.github/CODEOWNERS?ref=main" --jq .content | base64 -d 2>/dev/null || true)"
