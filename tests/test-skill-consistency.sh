@@ -3,17 +3,21 @@
 # Checks the improvement-loop skill against what actually exists in loopkit and on the host:
 # every loopkit script it names exists, labels match check-repo-rules.sh, ports follow the
 # 808N/818N/828N + 908N/918N/928N scheme, no VM references, /srv layout, GH_BOT_TOKEN rules,
-# the ~/.claude/skills symlink, and the JSON templates are valid.
+# the ~/.claude and ~/.gemini skill symlinks into loopkit/skill/, and the JSON templates are valid.
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 
-SKILL="${SKILL_DIR:-$HOME/.gemini/config/skills/improvement-loop}"
+SKILL="${SKILL_DIR:-$LOOPKIT_DIR/skill/improvement-loop}"
 [ -f "$SKILL/SKILL.md" ] || skip_test "skill not found at $SKILL"
 ALL="$(cat "$SKILL/SKILL.md" "$SKILL"/references/*.md)"
 
 echo "== symlink"
-[ "$(readlink -f "$HOME/.claude/skills/improvement-loop")" = "$(readlink -f "$SKILL")" ] \
-  && ok "~/.claude/skills/improvement-loop resolves to the skill" || bad "symlink does not resolve to $SKILL"
+for link in "$HOME/.claude/skills/improvement-loop" "$HOME/.gemini/config/skills/improvement-loop"; do
+  [ -L "$link" ] && [ "$(readlink -f "$link")" = "$(readlink -f "$SKILL")" ] \
+    && ok "$link is a symlink to the skill" || bad "$link is not a symlink to $SKILL"
+done
+[ -z "${SKILL_DIR:-}" ] && { git -C "$LOOPKIT_DIR" ls-files --error-unmatch skill/improvement-loop/SKILL.md >/dev/null 2>&1 \
+  && ok "skill is tracked in loopkit git" || bad "skill/improvement-loop/SKILL.md is not tracked"; }
 
 echo "== every loopkit file the skill names exists"
 mapfile -t named < <(grep -oE 'loopkit/[A-Za-z0-9_./-]+' <<<"$ALL" | sed -E 's#^loopkit/##; s#[.,)`]+$##' | grep -E '\.(sh|template)$' | sort -u)

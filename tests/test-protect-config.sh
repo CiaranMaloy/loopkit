@@ -22,7 +22,7 @@ MAINREPO="$T/mainrepo"
 mkdir -p "$MAINREPO"
 git -C "$MAINREPO" init -q -b main
 LK="$H/work/loopkit"
-SKILL="$H/.gemini/config/skills/improvement-loop"
+SKILL="$LK/skill/improvement-loop"
 # Symlink whose target is ~/.ssh (link only; nothing is read through it).
 ln -s "$H/.ssh" "$T/innocent-looking"
 
@@ -116,6 +116,7 @@ claude allow Edit  "{\"file_path\":\"$REPO/pyproject.toml\",\"old_string\":\"fla
 claude deny  Write "{\"file_path\":\"$LK/stop-check.sh\",\"content\":\"exit 0\"}"
 claude deny  Edit  "{\"file_path\":\"$LK/protect-config.sh\",\"old_string\":\"a\",\"new_string\":\"b\"}"
 claude deny  Edit  "{\"file_path\":\"$SKILL/SKILL.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+claude deny  Edit  "{\"file_path\":\"$H/.gemini/config/skills/improvement-loop/SKILL.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
 claude deny  Edit  "{\"file_path\":\"$H/.claude/skills/improvement-loop/SKILL.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
 claude allow Edit  "{\"file_path\":\"$REPO/app.py\",\"old_string\":\"a\",\"new_string\":\"b\"}"
 claude allow Read  "{\"file_path\":\"$REPO/.github/workflows/ci.yml\"}"

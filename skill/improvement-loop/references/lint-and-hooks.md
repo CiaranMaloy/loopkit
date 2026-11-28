@@ -227,7 +227,7 @@ One `PreToolUse` hook for both engines (Claude Code: matcher above; agy: `"match
 - Lint, type and security configs: `ruff.toml`, `.ruff.toml`, `mypy.ini`, `.mypy.ini`, `.bandit*`, `.gitleaks.toml`, `.hadolint.y*ml`, `.pylintrc`, `.jscpd.json`, `.semgrep.y*ml`
 - Lint, type and test settings inside `pyproject.toml` (`[tool.ruff]`, `[tool.mypy]`, `[tool.bandit]`, `[tool.pylint]`, `[tool.pytest]`, `[tool.coverage]`, ...), by any route: the guard applies an `Edit`/`MultiEdit`/`Write` or agy replace/write to a copy and compares those tables, so `strict = true` -> `strict = false` is caught without the section header. Dependencies and project metadata stay editable. In the shell, `pyproject.toml` can only be read or changed by `uv add`/`uv lock` (`sed -i`, redirects, `cp`/`mv` onto it, `patch` and inline `python -c` writes are blocked).
 - Hook configs: `.agents/hooks.json`, `.claude/settings.json`, `.claude/settings.local.json`
-- The toolkit and the skill: `$HOME/work/loopkit/**`, `~/.gemini/config/skills/improvement-loop/**`, `~/.claude/skills/improvement-loop/**`
+- The toolkit and the skill: `$HOME/work/loopkit/**` (the skill lives in `$HOME/work/loopkit/skill/improvement-loop/`), and its symlinks `~/.gemini/config/skills/improvement-loop/**` and `~/.claude/skills/improvement-loop/**`
 
 **Blocked shell commands:**
 - Writes to any protected file above: redirects, `tee`, `rm`, `mv`, `cp`/`install`/`ln` destinations, `sed -i`, `perl -i`, `chmod`, `truncate`, `dd of=`, `python -c`, `git checkout/restore/rm/mv` (reading or running loopkit scripts, and copying templates *out* of loopkit, stay allowed)
@@ -243,7 +243,7 @@ One `PreToolUse` hook for both engines (Claude Code: matcher above; agy: `"match
 Shell checks are best-effort pattern matches and can be bypassed by a determined agent (e.g. a script that does the forbidden thing indirectly); the GitHub rulesets checked by `check-repo-rules.sh` are the server-side backstop for pushes and merges. **agy** has no declarative `permissions.deny`, so in agy these rules are enforced only by this hook.
 
 ### Residual risk (what the guard cannot stop)
-`protect-config.sh` reads tool arguments and shell command lines. It unwraps `bash -c`, `sh -c`, `eval` and `... | sh`, follows symlinks in path arguments, and fails closed if it crashes, but it is pattern matching, not a sandbox. These known bypasses stay open (accepted, Minor):
+`protect-config.sh` reads tool arguments and shell command lines. It unwraps `bash -c`, `sh -c`, `bash <<< '...'`, `eval` and `... | sh`, resolves `git -C` / `--git-dir` / `--work-tree`, ignores quoted `git commit -m` messages and the prose fields of agy orchestration tools (`invoke_subagent`, `send_message`, `update_steps`, `toolSummary`), follows symlinks in path arguments, and fails closed if it crashes, but it is pattern matching, not a sandbox. These known bypasses stay open (accepted, Minor):
 - **`python -c` string tricks:** code that builds a command or path at run time, such as `subprocess.run(["incus", ...])` or `open("." + "env")`.
 - **`awk ENVIRON`** (and other programs that read the environment themselves, such as a test that prints `os.environ`).
 - **`docker --context <name> ...`** and other global flags placed before the subcommand.

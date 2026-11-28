@@ -10,18 +10,18 @@
 ```bash
 "$HOME/work/loopkit/check-repo-rules.sh" <owner/repo>
 ```
-Uses only read-only `gh api` calls and reports PASS/FAIL for: `main` and `staging` exist; the `protect-main` ruleset (PR required, 1 approval, code-owner review, conversation resolution, `test` check, force pushes and deletions blocked, admin bypass); the `protect-staging` ruleset (PR required, 0 approvals, `test` check, up-to-date branches, force pushes and deletions blocked, empty bypass list); a `test` check has reported on `main`; `CODEOWNERS` covers `.github/`, `.claude/`, `.agents/`, `pyproject.toml` and `Makefile`; "Automatically delete head branches" is off, merge commits and squash merges are allowed (repo and rulesets), `protect-staging` restricts deletions; all labels in Section 4 exist; and the bot identity (Write, not Admin) (ambient `gh` login and `GH_BOT_TOKEN`: not the human, write not admin, fine-grained, expires within 90 days). Ruleset bypass lists are only visible to repo admins, so run it as the human to verify those two lines. It never changes anything; fix FAILs on github.com.
+Uses only read-only `gh api` calls and reports PASS/FAIL for: `main` and `staging` exist; the `protect-main` ruleset (PR required, 1 approval, code-owner review, conversation resolution, `test` check, force pushes and deletions blocked, admin bypass); the `protect-staging` ruleset (PR required, 0 approvals, `test` check, up-to-date branches, force pushes and deletions blocked, empty bypass list); a `test` check has reported on `main`; `CODEOWNERS` covers `.github/`, `.claude/`, `.agents/`, `pyproject.toml` and `Makefile`; "Automatically delete head branches" is off, merge commits and squash merges are allowed (repo and rulesets), `protect-staging` restricts deletions; all labels in Section 3 exist; and the bot identity (Write, not Admin) (ambient `gh` login and `GH_BOT_TOKEN`: not the human, write not admin, fine-grained, expires within 90 days). Ruleset bypass lists are only visible to repo admins, so run it as the human to verify those two lines. It never changes anything; fix FAILs on github.com.
 
 ### Starting a run
 The human starts the agent from the repo checkout with the bot token in the environment (the agent never reads it from disk):
 ```bash
 cd ~/work/<repo>
 export GH_BOT_TOKEN="<fine-grained bot token>"   # human pastes or loads it; agents never do
-claude "Use the improvement-loop skill on this repo. Run ID: <repo>-001. Start at Phase 1 (Spec & Plan)."
+claude "Use the improvement-loop skill on this repo. Run ID: <repo>-001. Start at Phase 1 (Plan)."
 # or, to lead with agy:
-agy "Use the improvement-loop skill on this repo. Run ID: <repo>-001. Start at Phase 1 (Spec & Plan)."
+agy "Use the improvement-loop skill on this repo. Run ID: <repo>-001. Start at Phase 1 (Plan)."
 ```
-The other engine takes part through `loopkit/engine.sh` and `loopkit/review.sh` as the opposite engine.
+The other engine takes part through `loopkit/engine.sh` and `loopkit/review.sh` (review, user audit, triage) as the opposite engine.
 
 ### Production health (every phase and every setup task)
 ```bash
@@ -35,7 +35,7 @@ Curls every URL in `$HOME/work/loopkit/live-urls.conf` (human-edited; first entr
 Run from the repo checkout. It is **report-only** (never merges, never edits) and runs every check even when an earlier one fails:
 
 ```bash
-"$HOME/work/loopkit/gate1-check.sh" <PR>
+"$HOME/work/loopkit/gate1-check.sh" <PR> [<run-id>]   # run id default: LOOP_RUN_ID, else the newest .loop/runs folder
 ```
 
 It checks, in order:
@@ -44,7 +44,7 @@ It checks, in order:
 3. `make test` passes (lint + pytest + pip-audit + noqa-count + golden; see `Makefile.template`)
 4. `noqa-count.sh staging`: `# noqa` / `# type: ignore` count has not increased
 5. `golden.sh golden`: golden cases pass
-6. Latest `usability-study/iter-*/summary.json` and `plan-audit/iter-*/summary.json` both have `blocker + major == 0`
+6. The run's `.loop/runs/<run-id>/triage.md` exists and its `## FIX` section has no items (DEFER and DROP do not block)
 7. Zero unresolved PR review threads (GraphQL)
 8. The bot token is available for the merge
 
@@ -72,7 +72,7 @@ The squash merge into `staging` triggers the human-owned `deploy-staging` workfl
 
 `staging-check.sh` waits for the latest `deploy-staging` run on `staging` (fails if the run fails), retries the health URL until it answers `2xx`, and notifies the human through `notify.sh` with the staging link and the summary (or with the failure). It never deploys or changes anything.
 
-**Circuit breaker:** Track consecutive failed Gate 1 attempts in `loop-state/<run-id>.json`. After **3 failed cycles**, halt and open a `needs-human` + `human:decision` issue.
+**Circuit breaker:** Track consecutive failed Gate 1 attempts in `.loop/state/<run-id>.json`. After **3 failed cycles**, halt and open a `needs-human` + `human:decision` issue.
 
 ---
 
@@ -81,7 +81,8 @@ The squash merge into `staging` triggers the human-owned `deploy-staging` workfl
 The human approves by merging this PR. There is no separate staging-test issue or `staging-approved` label.
 
 ```bash
-# 1. Open the staging -> main PR, or reuse the open one (agents NEVER merge it)
+# 1. Open the staging -> main promotion PR, or reuse the open one (agents NEVER merge it)
+"$HOME/work/loopkit/changelog.sh" >changelog.md   # one line per squash-merged PR since the last promotion
 PR_MAIN="$(gh pr list --base main --head staging --state open --json number --jq '.[0].number')"
 if [ -z "$PR_MAIN" ]; then
   gh pr create --base main --head staging \
@@ -95,12 +96,12 @@ gh issue create --label "needs-human,human:merge" \
   --body-file needs-human.md
 ```
 
-`release-pr.md` must contain: the staging link (`https://homeserver.tail74994d.ts.net:928N/`), links to every latest `summary.json` and report (`review`, `usability-study`, `plan-audit`, `human-feedback`), and these instructions for the human:
+`release-pr.md` (a temporary file, never committed) must contain: the staging link (`https://homeserver.tail74994d.ts.net:928N/`), the output of `changelog.sh` (`changelog.md`; each line names its PR, whose body carries its triage block), and these instructions for the human:
 - Merge with **Create a merge commit**. Never squash or rebase `staging` -> `main`.
 - Do **not** delete `staging` after merging.
 - Comment `bug: <what is wrong>` on this PR to send it back to the fix loop.
 
-**`bug:` comments reopen the fix loop.** Poll the PR's comments by the human (`gh pr view "$PR_MAIN" --json comments`). Convert each new `bug:` comment into `human-feedback/iter-N/findings.md` (`HUM-NNN` IDs), run Phase 5, pass Gate 1 again with a new feature PR into `staging`, then comment a short summary on the `staging` -> `main` PR.
+**`bug:` comments reopen the fix loop.** Poll the PR's comments by the human (`gh pr view "$PR_MAIN" --json comments`). On a new feature PR into `staging`, run `loopkit/review.sh --triage --bugs-from "$PR_MAIN" --run <run-id> <PR>` (every `bug:` comment becomes a FIX item, `HUM-NNN`), run the fix phase, pass Gate 1 again, then comment a short summary on the promotion PR and refresh its changelog (`gh pr edit "$PR_MAIN" --body-file release-pr.md`).
 
 **After the human merges** (`gh pr view "$PR_MAIN" --json state` is `MERGED`), the existing deploy workflow deploys production; the loop never deploys, restarts or re-routes it:
 
@@ -112,7 +113,7 @@ docker compose -p "<app>-preview" down            # only a host preview the loop
 
 ---
 
-## 4. Standard GitHub Labels
+## 3. Standard GitHub Labels
 
 Create these labels in every project repo using the loop:
 
@@ -124,11 +125,11 @@ Create these labels in every project repo using the loop:
 | `human:account` | External account creation, OAuth login, or billing setup |
 | `human:test` | Optional: ask the human to test something specific on Staging (`:928N`) |
 | `human:merge` | The `staging` -> `main` approval PR (Gates 2 + 3); human merges with a merge commit |
-| `approved` | Human sign-off unlocking Phase 2 after Spec & Plan |
+| `approved` | Human sign-off on the plan PR, unlocking Phase 2 (Build) |
 
 ---
 
-## 5. `needs-human.md` Issue Template
+## 4. `needs-human.md` Issue Template
 
 Place at `.github/ISSUE_TEMPLATE/needs-human.md` (created by human/scaffold, never modified by agents):
 
@@ -153,7 +154,7 @@ done_check: gh issue view <NUMBER> --json labels --jq .labels[].name
 
 ---
 
-## 6. `done_check` Allowlist & Denylist (`loopkit/human-queue.sh`)
+## 5. `done_check` Allowlist & Denylist (`loopkit/human-queue.sh`)
 
 `human-queue.sh` parses `done_check:` without shell evaluation (`read -r -a` + `timeout 30s "${cmd_args[@]}"`).
 

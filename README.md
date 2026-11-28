@@ -4,6 +4,8 @@ Self-improving dev loop toolkit for `agy` (Antigravity CLI) + `claude` (Claude C
 
 **Production is not on the host.** Existing production deployments stay where they are (for `claw-hello`: the `homeserver-deploy` GitHub runner deploys it into the `openclaw-ciaran` Incus VM at `10.77.0.10:8081`; the separate `agents` VM is `10.10.164.x`, served on `:9081`). The loop and setup never change existing deployments, runners or `tailscale serve` routes; only new environments may be created (Staging deploys the same way as production: a human-owned `deploy-staging` workflow on the same runner into the VM; claw-hello staging is `10.77.0.10:8281`, served on `:9281`). `check-live.sh` watches production health (`live-urls.conf`).
 
+The improvement-loop skill is versioned here in `skill/improvement-loop/`; `~/.gemini/config/skills/improvement-loop` and `~/.claude/skills/improvement-loop` are symlinks to it.
+
 Run `./test-all.sh` after any change.
 
 ## Components

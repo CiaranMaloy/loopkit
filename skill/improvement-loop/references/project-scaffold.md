@@ -144,3 +144,14 @@ Each project gets slot `N` (e.g., `1=claw-hello`, `2=cook-book`, `3=calling-card
 | Preview | feature | Existing preview route, or a host preview at `http://localhost:818N` | `918N` | Human, only if `918N` is free: `sudo tailscale serve --bg --https=918N http://localhost:818N` |
 
 Add every production URL to `$HOME/work/loopkit/live-urls.conf` so `check-live.sh` watches it.
+
+---
+
+## 6. `.gitignore` and `BACKLOG.md`
+
+Run output never reaches git. Add to the repo's `.gitignore` (in the onboarding PR):
+```gitignore
+# improvement-loop run output (.loop/runs/<run-id>/, traces, checkpoints)
+.loop/
+```
+`BACKLOG.md` at the repo root is created by `loopkit/review.sh --triage` the first time a finding is deferred, and is committed with the feature PR (one line per deferred finding).
