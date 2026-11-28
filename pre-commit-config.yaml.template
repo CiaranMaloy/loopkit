@@ -1,0 +1,49 @@
+# loopkit pre-commit config. Copied into a repo as .pre-commit-config.yaml by
+# loopkit/install-git-hooks.sh; agents cannot edit it (protect-config.sh).
+#
+# Every hook is `language: system`: it runs the tool already installed on the host
+# (`uv tool install` / release binaries in ~/.local/bin), the same binaries `make lint`
+# and CI use, so nothing is downloaded at commit time and versions are pinned by those
+# installs. Runs on every commit (staged files) and via `make lint`
+# (`pre-commit run --all-files`), which the loopkit pre-push hook runs before every push.
+# `make lint` then adds pylint duplicate-code, bandit and semgrep.
+minimum_pre_commit_version: "3.2.0"
+default_install_hook_types: [pre-commit]
+fail_fast: false
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff check
+        entry: ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: mypy
+        name: mypy --strict
+        entry: mypy --strict
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+      - id: hadolint
+        name: hadolint
+        entry: hadolint
+        language: system
+        types: [dockerfile]
+      - id: gitleaks
+        name: gitleaks (git history)
+        entry: gitleaks detect --no-banner --redact
+        language: system
+        pass_filenames: false
+        always_run: true

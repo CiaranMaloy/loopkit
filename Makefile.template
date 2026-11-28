@@ -2,27 +2,26 @@ SHELL := /usr/bin/env bash
 LOOPKIT ?= $(HOME)/work/loopkit
 # Tools installed with `uv tool install` / release binaries live in ~/.local/bin.
 export PATH := $(PATH):$(HOME)/.local/bin
-# Semgrep rules: registry pack by default; point at a local rules file to run offline.
+# Semgrep rules: one fixed, named registry ruleset (never --config auto, which picks rules
+# from the files it detects). Point at a local rules file to pin exact rule versions or run offline.
 SEMGREP_CONFIG ?= p/default
 
 PY_FILES := $(shell git ls-files --cached --others --exclude-standard -- '*.py' 2>/dev/null)
 PY_SRC := $(filter-out tests/% golden/%,$(PY_FILES))
-SH_FILES := $(shell git ls-files --cached --others --exclude-standard -- '*.sh' 2>/dev/null)
 
 .PHONY: lint audit test golden noqa-count
 
 # Gate 1a: static analysis, formatting, strict types, duplicate code, security & secrets.
-# Checks that do not apply (no Dockerfile, no shell scripts) are skipped, never faked.
+# `pre-commit run --all-files` runs .pre-commit-config.yaml (from
+# $(LOOPKIT)/pre-commit-config.yaml.template): ruff, ruff format --check, mypy --strict,
+# shellcheck, hadolint and gitleaks on every tracked file (git add new files first).
+# The loopkit pre-push hook runs `make lint` before every push.
+# Checks that do not apply (no Python source) are skipped, never faked.
 lint:
-	ruff check .
-	ruff format --check .
-	@if [ -n "$(PY_FILES)" ]; then mypy --strict $(PY_FILES); else echo "mypy: no Python files"; fi
+	pre-commit run --all-files --show-diff-on-failure
 	@if [ -n "$(PY_SRC)" ]; then pylint --disable=all --enable=duplicate-code --min-similarity-lines=8 --fail-under=10 $(PY_SRC); else echo "pylint duplicate-code: no Python source files"; fi
 	bandit -q -r . -x ./.venv,./tests,./golden
 	semgrep scan --config $(SEMGREP_CONFIG) --error --metrics=off --quiet --exclude=.venv
-	@if [ -n "$(SH_FILES)" ]; then shellcheck $(SH_FILES); else echo "shellcheck: no shell scripts"; fi
-	@if [ -f Dockerfile ]; then hadolint Dockerfile; else echo "hadolint: no Dockerfile"; fi
-	gitleaks detect --no-banner --redact
 
 # Dependency audit of what the project declares (not of the tool environment).
 audit:

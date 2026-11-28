@@ -15,6 +15,7 @@ mode_var=STUB_$(echo "$e" | tr '[:lower:]' '[:upper:]')_MODE
 case \"\${!mode_var:-ok}\" in
   ok) echo \"$e-ok\" ;;
   json) echo '{\"result\":\"hi\",\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}' ;;
+  jsoncache) echo '{\"result\":\"hi\",\"total_cost_usd\":0.04,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":9972,\"cache_read_input_tokens\":9443,\"output_tokens\":4}}' ;;
   ratelimit) echo 'Error: 429 Too Many Requests: rate limit exceeded' >&2; exit 1 ;;
   fail) echo 'boom: unrelated error' >&2; exit 3 ;;
 esac"
@@ -22,6 +23,8 @@ done
 
 reset() { rm -f "$T"/claude.args "$T"/agy.args "$LOOP_LOG_DIR/traces.jsonl"; }
 traces() { cat "$LOOP_LOG_DIR/traces.jsonl" 2>/dev/null; }
+# Counts trace lines from the file itself (AUD-007: wc -l <<<"" is 1, so an empty trace passed).
+trace_count() { if [ -f "$LOOP_LOG_DIR/traces.jsonl" ]; then wc -l <"$LOOP_LOG_DIR/traces.jsonl"; else echo 0; fi; }
 
 echo "== argument validation"
 "$ENGINE" >/dev/null 2>&1; expect_rc 2 $? "no arguments -> usage"
@@ -42,7 +45,7 @@ expect_contains "$args" "--max-turns" "MAX_TURNS passed"
 expect_contains "$args" "--max-budget-usd" "MAX_BUDGET_USD passed"
 [ ! -f "$T/agy.args" ] && ok "no fallback call on success" || bad "agy called on success"
 t="$(traces)"
-[ "$(wc -l <<<"$t")" -eq 1 ] && ok "one trace line" || bad "trace lines: $(wc -l <<<"$t")"
+[ "$(trace_count)" -eq 1 ] && ok "one trace line" || bad "trace lines: $(trace_count)"
 expect_contains "$t" '"engine":"claude"' "trace engine"
 expect_contains "$t" '"model":"sonnet"' "trace model"
 expect_contains "$t" '"phase":"test"' "trace phase"
@@ -66,7 +69,7 @@ expect_contains "$out" "agy-ok" "fallback output returned"
 expect_contains "$(cat "$T/err")" "falling back once to agy" "fallback announced on stderr"
 expect_contains "$(cat "$T/agy.args")" "gemini-3.8-flash-medium" "fallback keeps fast tier"
 t="$(traces)"
-[ "$(wc -l <<<"$t")" -eq 2 ] && ok "two trace lines" || bad "trace lines: $(wc -l <<<"$t")"
+[ "$(trace_count)" -eq 2 ] && ok "two trace lines" || bad "trace lines: $(trace_count)"
 expect_contains "$(sed -n 1p <<<"$t")" '"result":"error"' "primary traced as error"
 expect_contains "$(sed -n 2p <<<"$t")" '"fallback":true' "fallback traced"
 expect_contains "$(sed -n 2p <<<"$t")" '"engine":"agy"' "fallback engine traced"
@@ -75,7 +78,7 @@ echo "== both engines rate limited -> failure, no third attempt"
 reset
 STUB_CLAUDE_MODE=ratelimit STUB_AGY_MODE=ratelimit "$ENGINE" claude default prompt.md >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 0 ] && ok "fails when both are limited (exit $rc)" || bad "should fail"
-[ "$(traces | wc -l)" -eq 2 ] && ok "exactly one fallback" || bad "trace lines: $(traces | wc -l)"
+[ "$(trace_count)" -eq 2 ] && ok "exactly one fallback" || bad "trace lines: $(trace_count)"
 
 echo "== non-rate-limit error -> no fallback"
 reset
@@ -88,6 +91,14 @@ reset
 STUB_CLAUDE_MODE=json OUTPUT_FORMAT=json "$ENGINE" claude default prompt.md >/dev/null 2>&1
 t="$(traces)"
 expect_contains "$t" '"tokens":15' "tokens summed"
+expect_contains "$t" '"cache_tokens":null' "no cache tokens reported -> null"
 expect_contains "$t" '"cost_usd":0.0123' "cost recorded"
+
+echo "== AUD-010: cache tokens are counted"
+reset
+STUB_CLAUDE_MODE=jsoncache OUTPUT_FORMAT=json "$ENGINE" claude default prompt.md >/dev/null 2>&1
+t="$(traces)"
+expect_contains "$t" '"tokens":19421' "tokens = input + output + cache creation + cache reads (2+4+9972+9443)"
+expect_contains "$t" '"cache_tokens":19415' "cache_tokens recorded separately"
 
 finish

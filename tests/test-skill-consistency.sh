@@ -76,6 +76,41 @@ done
 grep -q 'Future: sandboxing' "$SKILL/SKILL.md" && ok "sandboxing note present" || bad "sandboxing note missing"
 grep -q 'jscpd --' <<<"$ALL" && bad "jscpd still used as a tool" || ok "jscpd dropped"
 
+echo "== audit 2026-11-27: toolkit list, VM name, phases, tool-agnostic SKILL.md, lint gate, residual risk"
+toolkit="$(grep -m1 'lives only at `$HOME/work/loopkit/`' "$SKILL/SKILL.md")"
+for f in $(sed -nE '/^SCRIPTS=\(/,/\)$/p; /^TEMPLATES=\(/p' "$LOOPKIT_DIR/test-all.sh" | tr -d '()' | sed -E 's/^(SCRIPTS|TEMPLATES)=//' | tr ' ' '\n' | grep -E '\.(sh|template)$|^pre-push$') live-urls.conf; do
+  grep -qF "\`$f\`" <<<"$toolkit" && ok "SKILL.md toolkit list names $f" || bad "SKILL.md toolkit list misses $f"
+done
+grep -qE '(the|into the|in the) `agents` (Incus )?VM|agents VM' <<<"$ALL" && bad "10.77.0.10 called the agents VM" || ok "no doc calls 10.77.0.10 the agents VM"
+grep -q '`openclaw-ciaran` Incus VM (`10.77.0.10`)' "$SKILL/SKILL.md" && ok "production VM named openclaw-ciaran (10.77.0.10)" || bad "openclaw-ciaran not named"
+grep -qE 'agents VM' "$LOOPKIT_DIR/protect-config.sh" "$LOOPKIT_DIR/README.md" && bad "loopkit still says agents VM" || ok "loopkit names the VMs correctly"
+phases="$(grep -oE '`gate-[0-9](-[0-9])?`' <<<"$ALL" | sort -u | tr -d '`' | tr '\n' ' ')"
+[ "$phases" = "gate-1 gate-2-3 " ] && ok "gate phases are gate-1 and gate-2-3 only" || bad "gate phases: $phases"
+grep -q '`release`' "$SKILL/references/findings-format.md" && grep -q 'checkpoint `release`' "$SKILL/SKILL.md" && ok "post-merge phase is release" || bad "release phase missing"
+grep -qE '\.claude/|Claude Code sandbox|^claude "' "$SKILL/SKILL.md" && bad "SKILL.md has single-engine instructions" || ok "SKILL.md is engine-agnostic"
+grep -q 'agy "Use the improvement-loop skill' "$SKILL/references/gates-and-checks.md" && ok "run can be started from either engine" || bad "agy launcher missing"
+grep -q 'install-git-hooks.sh' "$SKILL/SKILL.md" && grep -q 'uv tool install pre-commit' "$SKILL/SKILL.md" && ok "onboarding installs the lint gate and pre-commit" || bad "lint gate missing from onboarding"
+grep -q 'pre-push hook' "$SKILL/SKILL.md" && grep -q -- '--no-verify' "$SKILL/SKILL.md" && ok "push gate and its bypasses documented" || bad "push gate rule missing"
+grep -q 'npx playwright --version' "$SKILL/SKILL.md" && ok "Phase 4 says Playwright/axe-core must be installed (needs-human otherwise)" || bad "Playwright prerequisite missing"
+grep -q '### Residual risk' "$SKILL/references/lint-and-hooks.md" && ok "residual risk section present" || bad "residual risk section missing"
+for w in 'GitHub rulesets plus CODEOWNERS' 'no `workflow` scope' 'Write, not Admin' 'root-owned' 'Only `GH_BOT_TOKEN` is in the agent'"'"'s environment'; do
+  grep -qF "$w" "$SKILL/references/lint-and-hooks.md" && ok "residual risk names control: $w" || bad "residual risk misses: $w"
+done
+# The known open bypasses are listed, so a re-audit can treat them as accepted risk.
+RR="$(sed -n '/^### Residual risk/,/^## /p' "$SKILL/references/lint-and-hooks.md")"
+for w in 'python -c' 'awk ENVIRON' 'docker --context' 'tailscale --socket' 'Variable splicing'; do
+  grep -qF "$w" <<<"$RR" && ok "residual risk lists bypass: $w" || bad "residual risk misses bypass: $w"
+done
+# AUD-011: Semgrep runs one fixed, named ruleset everywhere; never --config auto.
+if grep -rqE -- 'semgrep( scan)? [^`]*--config[ =]auto' "$SKILL" "$LOOPKIT_DIR"/*.sh "$LOOPKIT_DIR"/*.template; then
+  bad "semgrep --config auto is still mentioned"
+else
+  ok "no semgrep --config auto anywhere"
+fi
+SG="$(sed -nE 's/^SEMGREP_CONFIG \?= (.*)$/\1/p' "$LOOPKIT_DIR/Makefile.template")"
+[ -n "$SG" ] && grep -qF "default \`$SG\`" "$SKILL/references/review-roles.md" \
+  && ok "review-roles names the Makefile's semgrep ruleset ($SG)" || bad "review-roles does not name the Makefile ruleset '$SG'"
+
 echo "== templates"
 n=0
 while IFS= read -r -d '' block; do

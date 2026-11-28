@@ -107,14 +107,18 @@ out="$(STUB_NO_EXPIRY=1 STUB_TOKEN_PREFIX=ghp_ GH_BOT_TOKEN=ghp_fakeclassic "$CR
 expect_rc 1 "$rc" "never-expiring classic token fails the run"
 expect_contains "$out" "FAIL  GH_BOT_TOKEN: fine-grained token — classic token with role=write and no expiry" "classic + no expiry -> FAIL"
 expect_contains "$out" "FAIL  GH_BOT_TOKEN: expires within 90 days — no expiry" "no-expiry also flagged on its own"
-out="$(STUB_NO_EXPIRY=1 GH_BOT_TOKEN=github_pat_fake "$CRR" o/r)"
+out="$(STUB_NO_EXPIRY=1 GH_BOT_TOKEN=github_pat_fake "$CRR" o/r)"; rc=$?
 expect_contains "$out" "PASS  GH_BOT_TOKEN: fine-grained token" "fine-grained stays PASS"
+expect_rc 1 "$rc" "fine-grained but never-expiring token still fails the run"
+expect_contains "$out" "FAIL  GH_BOT_TOKEN: expires within 90 days" "and the expiry is what fails"
 
 echo "== bypass list hidden from non-admin token"
 good_fixtures
 jq '.bypass_actors = null' "$F/rs-main.json" >"$F/x" && mv "$F/x" "$F/rs-main.json"
-out="$(GH_BOT_TOKEN=github_pat_fake "$CRR" o/r)"
+out="$(GH_BOT_TOKEN=github_pat_fake "$CRR" o/r)"; rc=$?
 expect_contains "$out" "bypass list not visible" "says it cannot verify instead of guessing"
+expect_rc 1 "$rc" "an unverifiable bypass list fails the run (never a silent PASS)"
+grep -qE '^FAIL .*bypass list not visible' <<<"$out" && ok "the hidden bypass list is reported as FAIL" || bad "hidden bypass list not reported as FAIL"
 
 echo "== read-only"
 expect_not_contains "$(cat "$T/calls")" " -X " "never sends -X"

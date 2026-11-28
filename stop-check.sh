@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Level 2 (Stop) hook: runs ruff check + mypy + changed-file tests at end of turn.
+# Level 2 (Stop) hook: runs ruff check + mypy + changed-file tests at end of turn, on every
+# Python file the branch changes (working tree, index, untracked and commits not pushed yet).
 # Supports BOTH:
 #   - Antigravity Stop hook: checks continuationActive; returns {"decision":"continue","reason":"..."} (<=20 lines) on failure
 #   - Claude Code Stop hook: prints <=20 lines to stderr and exits 2 on failure
@@ -37,7 +38,32 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 0
 fi
 
-mapfile -t CHANGED_PY < <(git status --porcelain -- '*.py' | awk '{print $NF}' | while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done)
+# Every Python file this branch changes and that still exists (AUD-011):
+#   - unstaged and staged changes, and untracked files;
+#   - commits not pushed yet: against the upstream branch, or, with no upstream, against
+#     origin/staging or origin/main (the branch's base). With no remote at all, only the
+#     working tree and index are checked.
+changed_py() {
+  local base="" ref
+  if git rev-parse --verify -q HEAD >/dev/null; then
+    git diff -z --name-only --diff-filter=d HEAD -- '*.py'
+    if git rev-parse --verify -q '@{upstream}' >/dev/null 2>&1; then
+      base="$(git merge-base HEAD '@{upstream}' 2>/dev/null || true)"
+    else
+      for ref in origin/staging origin/main origin/master; do
+        if git rev-parse --verify -q "$ref" >/dev/null; then
+          base="$(git merge-base HEAD "$ref" 2>/dev/null || true)"
+          break
+        fi
+      done
+    fi
+    [ -z "$base" ] || git diff -z --name-only --diff-filter=d "$base" HEAD -- '*.py'
+  else
+    git diff -z --cached --name-only --diff-filter=d -- '*.py'
+  fi
+  git ls-files -z --others --exclude-standard -- '*.py'
+}
+mapfile -d '' -t CHANGED_PY < <(changed_py | sort -zu | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done)
 
 if [ "${#CHANGED_PY[@]}" -eq 0 ]; then
   [ "$IS_AGY" -eq 1 ] && echo '{}'

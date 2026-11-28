@@ -3,6 +3,7 @@
 # test; then runs every tests/test-*.sh. A test that exits 77 is reported as SKIP.
 # Usage: loopkit/test-all.sh [-v]     (-v prints each test's full output)
 # Env:   PROTECT_CONFIG=<path> runs the protect-config tests against another copy of the hook.
+#        SKILL_DIR=<path> checks another copy of the improvement-loop skill.
 # Exit:  0 if nothing failed (SKIPs are listed), 1 otherwise.
 set -uo pipefail
 export PATH="$PATH:$HOME/.local/bin"
@@ -12,27 +13,32 @@ VERBOSE=0
 
 SCRIPTS=(engine.sh review.sh human-queue.sh notify.sh checkpoint.sh golden.sh noqa-count.sh
   protect-config.sh post-edit-lint.sh stop-check.sh check-repo-rules.sh gate1-check.sh
-  bot-merge.sh check-live.sh staging-check.sh test-all.sh)
+  bot-merge.sh check-live.sh staging-check.sh install-git-hooks.sh pre-push test-all.sh)
+TEMPLATES=(Makefile.template pre-commit-config.yaml.template)
 FAILS=0
 SKIPS=0
 row() { printf '%-6s %-28s %s\n' "$1" "$2" "${3:-}"; }
 
 echo "== scripts"
 command -v shellcheck >/dev/null 2>&1 || { row FAIL shellcheck "not installed"; FAILS=$((FAILS + 1)); }
-for s in "${SCRIPTS[@]}" Makefile.template; do
+for s in "${SCRIPTS[@]}" "${TEMPLATES[@]}"; do
   problems=()
   [ -f "$s" ] || problems+=("missing")
-  if [ "$s" != Makefile.template ] && [ -f "$s" ]; then
+  if [[ "$s" != *.template ]] && [ -f "$s" ]; then
     [ -x "$s" ] || problems+=("not executable")
     shellcheck "$s" >/dev/null 2>&1 || problems+=("shellcheck fails")
   fi
   name="${s%.sh}"; name="${name%.template}"
   [ "$s" = Makefile.template ] && name=makefile-template
+  [ "$s" = pre-commit-config.yaml.template ] && name=pre-commit-config
   [ "$s" = test-all.sh ] || [ -x "tests/test-$name.sh" ] || problems+=("no tests/test-$name.sh")
   if [ "${#problems[@]}" -eq 0 ]; then row ok "$s"; else row FAIL "$s" "${problems[*]}"; FAILS=$((FAILS + 1)); fi
 done
 for t in tests/*.sh; do
   shellcheck "$t" >/dev/null 2>&1 || { row FAIL "$t" "shellcheck fails"; FAILS=$((FAILS + 1)); }
+done
+for t in tests/*.py; do
+  python3 -m py_compile "$t" 2>/dev/null || { row FAIL "$t" "does not compile"; FAILS=$((FAILS + 1)); }
 done
 
 echo

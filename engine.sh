@@ -112,9 +112,12 @@ log_trace() {
   [ "$rc" -ne 0 ] && result="error"
 
   local tokens="null"
+  local cache_tokens="null"
   local cost_usd="null"
   if [ "$OUTPUT_FORMAT" = "json" ] && [ -s "$out_file" ] && jq -e . "$out_file" >/dev/null 2>&1; then
-    tokens="$(jq -r '(.usage.input_tokens // 0) + (.usage.output_tokens // 0) | if . == 0 then null else . end' "$out_file" 2>/dev/null || echo null)"
+    # tokens = input + output + cache creation + cache reads; cache_tokens = the cache part alone.
+    tokens="$(jq -r '(.usage // {}) | (.input_tokens // 0) + (.output_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0) | if . == 0 then null else . end' "$out_file" 2>/dev/null || echo null)"
+    cache_tokens="$(jq -r '(.usage // {}) | (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0) | if . == 0 then null else . end' "$out_file" 2>/dev/null || echo null)"
     cost_usd="$(jq -r '.total_cost_usd // .cost_usd // null' "$out_file" 2>/dev/null || echo null)"
   fi
 
@@ -131,8 +134,9 @@ log_trace() {
     --argjson exit_code "$rc" \
     --argjson duration_s "$duration_s" \
     --argjson tokens "$tokens" \
+    --argjson cache_tokens "$cache_tokens" \
     --argjson cost_usd "$cost_usd" \
-    '{ts: $ts, phase: $phase, engine: $engine, model: $model, tier: $tier, primary_engine: $primary, fallback: $fallback, profile: $profile, duration_s: $duration_s, exit_code: $exit_code, tokens: $tokens, cost_usd: $cost_usd, result: $result}' \
+    '{ts: $ts, phase: $phase, engine: $engine, model: $model, tier: $tier, primary_engine: $primary, fallback: $fallback, profile: $profile, duration_s: $duration_s, exit_code: $exit_code, tokens: $tokens, cache_tokens: $cache_tokens, cost_usd: $cost_usd, result: $result}' \
     >>"$TRACE_FILE"
 }
 
