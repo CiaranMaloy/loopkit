@@ -74,6 +74,8 @@ for w in 'fine-grained' 'Contents: write' 'Pull requests: write' '90 days or les
   grep -qE "$w" "$SKILL/SKILL.md" && grep -qE "$w" "$SKILL/references/gates-and-checks.md" && ok "GH_BOT_TOKEN rule: $w" || bad "GH_BOT_TOKEN rule missing: $w"
 done
 grep -q 'Future: sandboxing' "$SKILL/SKILL.md" && ok "sandboxing note present" || bad "sandboxing note missing"
+grep -qF "The agent guard is a speed bump; required CI checks are the gate." "$SKILL/SKILL.md" && ok "guard is a speed bump, CI is the gate" || bad "speed-bump sentence missing"
+grep -qE "^## 4\. Standard GitHub Labels" "$SKILL/references/gates-and-checks.md" && bad "gates-and-checks.md heading numbers skip 3" || ok "gates-and-checks.md headings are numbered in order"
 grep -q 'jscpd --' <<<"$ALL" && bad "jscpd still used as a tool" || ok "jscpd dropped"
 
 echo "== audit 2026-11-27: toolkit list, VM name, phases, tool-agnostic SKILL.md, lint gate, residual risk"

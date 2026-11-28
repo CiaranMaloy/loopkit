@@ -159,6 +159,17 @@ printf 'y = 1  # noqa\n' >>app.py
 expect_fail "noqa-count: new suppression fails" mk noqa-count
 git checkout -q app.py
 
+echo "== AUD-007: pip-audit findings fail make audit (stubbed, no network)"
+stub pip-audit 'echo "pip-audit $*" >>"'"$T"'/pip-audit.calls"; echo "Found 1 known vulnerability in 1 package"; exit 1'
+printf 'requests==2.0.0\n' >requirements.txt
+fails_with audit 'Found 1 known vulnerability' "pip-audit: vulnerable requirements.txt fails make audit"
+grep -qx 'pip-audit -r requirements.txt' "$T/pip-audit.calls" && ok "pip-audit audits requirements.txt" || bad "pip-audit not run on requirements.txt"
+rm requirements.txt
+printf '[project]\nname = "x"\nversion = "0"\ndependencies = ["requests==2.0.0"]\n' >pyproject.toml
+fails_with audit 'Found 1 known vulnerability' "pip-audit: vulnerable [project] dependencies fail make audit"
+grep -qx 'pip-audit .' "$T/pip-audit.calls" && ok "pip-audit audits the [project]" || bad "pip-audit not run on the [project]"
+rm pyproject.toml "$STUB/pip-audit"
+
 rm .pre-commit-config.yaml
 fails_with lint 'pre-commit' "missing .pre-commit-config.yaml fails make lint"
 git checkout -q .pre-commit-config.yaml

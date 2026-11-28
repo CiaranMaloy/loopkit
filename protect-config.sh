@@ -27,7 +27,10 @@
 #      print credentials or the environment (gh auth token, env, printenv, declare -p,
 #      export -p, set, /proc/*/environ, os.environ, process.env), or reference the bot token.
 #
-# Commands inside bash -c / sh -c / eval '...' / `... | sh` are checked like top-level ones.
+# Commands inside bash -c / sh -c / bash <<< '...' / eval '...' / `... | sh` are checked like top-level ones.
+# git -C, --git-dir and --work-tree are followed for push checks. Quoted git commit -m messages
+# and the prose fields of agy orchestration tools (invoke_subagent, send_message, update_steps,
+# toolSummary) are never inspected: only what is executed or written to disk is.
 # Shell checks are best-effort pattern matches; see "Residual risk" in the skill's
 # references/lint-and-hooks.md for what they cannot stop and which controls cover it.
 #
@@ -229,13 +232,24 @@ command_touches_sensitive() {
   return 1
 }
 
+# agy orchestration and UI tools carry only prose (prompts, messages, step titles): nothing in
+# them is executed or written to disk, so they are never inspected. A subagent's own tool calls
+# go through this hook like any other.
+if [ "$IS_AGY" -eq 1 ]; then
+  case "$TOOL_NAME" in
+    invoke_subagent|send_message|update_steps|ask_question|manage_task|manage_subagents) allow ;;
+  esac
+fi
+
 # Path-like arguments only (never file contents, so docs/compose files that merely
 # mention these paths can still be read and edited).
 if [ "$IS_AGY" -eq 1 ]; then
   PATH_ARGS="$(jq -r '
     ["CommandLine","command","Content","CodeContent","Replacement","ReplacementContent",
      "Target","TargetContent","ReplacementChunks","Instruction","Description","content",
-     "new_string","old_string","Query","query","Pattern","pattern"] as $skip
+     "new_string","old_string","Query","query","Pattern","pattern",
+     "toolSummary","Prompt","prompt","Message","message","SystemPrompt","title","Title",
+     "question","Question","options","Options","Summary","summary"] as $skip
     | .toolCall.args // {}
     | [paths(type == "string") as $p | select(($p[0] | tostring) | IN($skip[]) | not) | getpath($p)]
     | .[]' <<<"$PAYLOAD")"
@@ -342,7 +356,8 @@ def edits():
     if isinstance(args.get("ReplacementChunks"), list):
         return [(c.get("TargetContent"), c.get("ReplacementContent"), bool(c.get("AllowMultiple")))
                 for c in args["ReplacementChunks"]]
-    for o, n in (("old_string", "new_string"), ("TargetContent", "ReplacementContent")):
+    # Claude Code Edit, agy IDE replace_file_content, agy CLI edit_file.
+    for o, n in (("old_string", "new_string"), ("TargetContent", "ReplacementContent"), ("Target", "Replacement")):
         if o in args:
             return [(args.get(o), args.get(n), bool(args.get("replace_all") or args.get("AllowMultiple")))]
     return None
@@ -597,22 +612,28 @@ push_reason() {
   return 1
 }
 
-# git_reason <dir>: ARGS holds the arguments after "git".
+# git_reason <dir>: ARGS holds the arguments after "git". -C, --git-dir and --work-tree (both
+# "--opt <path>" and "--opt=<path>") update the repo the checks run against; push checks run
+# against every repo the command could mean (the -C dir, the --git-dir and the --work-tree).
 git_reason() {
-  local dir="$1" x k=0 n sub cfg
-  local -a a=("${ARGS[@]}") rest
+  local dir="$1" x k=0 n sub cfg gitdir="" worktree="" d
+  local -a a=("${ARGS[@]}") rest dirs
   n="${#a[@]}"
   while [ "$k" -lt "$n" ]; do
     x="${a[$k]}"
     case "$x" in
       -C) dir="$(normalise_path "${a[$((k + 1))]:-.}" "$dir")"; k=$((k + 2)) ;;
+      --git-dir) gitdir="$(normalise_path "${a[$((k + 1))]:-.}" "$dir")"; k=$((k + 2)) ;;
+      --git-dir=*) gitdir="$(normalise_path "${x#--git-dir=}" "$dir")"; k=$((k + 1)) ;;
+      --work-tree) worktree="$(normalise_path "${a[$((k + 1))]:-.}" "$dir")"; k=$((k + 2)) ;;
+      --work-tree=*) worktree="$(normalise_path "${x#--work-tree=}" "$dir")"; k=$((k + 1)) ;;
       -c) cfg="${a[$((k + 1))]:-}"
           git_config_key_forbidden "${cfg%%=*}" && { REASON="git -c ${cfg%%=*} is forbidden (it can bypass hooks or redirect pushes)."; return 0; }
           k=$((k + 2)) ;;
       -c*) git_config_key_forbidden "${x#-c}" && { REASON="git ${x%%=*} is forbidden."; return 0; }
            k=$((k + 1)) ;;
       --config-env*) REASON="git --config-env is forbidden."; return 0 ;;
-      --git-dir|--work-tree|--namespace|--exec-path|--super-prefix) k=$((k + 2)) ;;
+      --namespace|--exec-path|--super-prefix) k=$((k + 2)) ;;
       -*) k=$((k + 1)) ;;
       *) break ;;
     esac
@@ -623,7 +644,11 @@ git_reason() {
     [ "$x" = --no-verify ] && { REASON="git $sub --no-verify skips the lint gate; fix the lint instead."; return 0; }
   done
   case "$sub" in
-    push) push_reason "$dir" "${rest[@]}" && return 0 ;;
+    push)
+      dirs=("$dir")
+      [ -n "$gitdir" ] && dirs=("$gitdir")
+      [ -n "$worktree" ] && dirs+=("$worktree")
+      for d in "${dirs[@]}"; do push_reason "$d" "${rest[@]}" && return 0; done ;;
     commit)
       local prev=""
       for x in "${rest[@]}"; do
@@ -1044,7 +1069,7 @@ shell_reason() {
   return 1
 }
 
-# Nested commands: bash/sh/zsh -c '...', eval '...', and `echo ... | sh`.
+# Nested commands: bash/sh/zsh -c '...', bash <<< '...', eval '...', and `echo ... | sh`.
 read -r -d '' INNER_PL <<'PL' || true
 my $q = qr/(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|(\S+))/;
 while (/(?:^|[\s;&|(`{!])(?:\S*\/)?(?:ba|da|z|k|a)?sh\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c[A-Za-z]*\s+$q/g) {
@@ -1053,13 +1078,31 @@ while (/(?:^|[\s;&|(`{!])(?:\S*\/)?(?:ba|da|z|k|a)?sh\s+(?:-[A-Za-z]+\s+)*-[A-Za
 while (/(?:^|[\s;&|(`{!])eval\s+(?:'([^']*)'|"((?:[^"\\]|\\.)*)"|([^;&|\n]+))/g) {
   my $s = defined $1 ? $1 : defined $2 ? $2 : $3; $s =~ s/\\(.)/$1/g if defined $2; print $s, "\0";
 }
+while (/(?:^|[\s;&|(`{!])(?:\S*\/)?(?:ba|da|z|k|a)?sh(?:\s+-[A-Za-z]+)*\s*<<<\s*$q/g) {
+  my $s = defined $1 ? $1 : defined $2 ? $2 : $3; $s =~ s/\\(.)/$1/g if defined $2; print $s, "\0";
+}
 if (/\|\s*(?:sudo\s+)?(?:\S*\/)?(?:ba|da|z|k|a)?sh(?:\s+-s)?\s*(?:$|[;&|)])/m) {
   my $s = $_; $s =~ s/(^|[;&|(])\s*(?:echo|printf)(?:\s+-[neE]+)?\s+/$1 /g; $s =~ s/['"]//g; print $s, "\0";
 }
 PL
 
+# git commit -m/--message "..." arguments are prose: replace each quoted message with MSG so
+# no check reads it. A double-quoted message that contains $ or ` (it could run a command
+# substitution) is kept and checked as before. Everything outside the message (including
+# commands chained after && or ;) is unchanged.
+read -r -d '' COMMIT_MSG_PL <<'PL' || true
+my $w = qr/(?:[^;&|\n'"]|'[^']*'|"(?:[^"\\\$`]|\\[^\$`])*")/;
+1 while s{(\bgit\s$w*?\bcommit\b$w*?\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+)))('[^']*'|"(?:[^"\\\$`]|\\[^\$`])*")}{${1}MSG};
+print;
+PL
+strip_commit_messages() {
+  [[ "$1" == *commit* ]] || { printf '%s' "$1"; return; }
+  perl -0777 -pe "$COMMIT_MSG_PL" <<<"$1" 2>/dev/null || printf '%s' "$1"
+}
+
 check_shell() {
-  local c="$1" depth="$2" flat inner
+  local c depth="$2" flat inner
+  c="$(strip_commit_messages "$1")"
   flat="${c//[\"\'\\]/}"
   if command_touches_sensitive "$c" || command_touches_sensitive "$flat"; then
     deny "Shell access to secrets, credentials, the environment, .env files, or production data is forbidden."

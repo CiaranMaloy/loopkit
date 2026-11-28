@@ -487,6 +487,70 @@ ln -s "$H/homeserver" "$T/hs-link"   # link only; nothing is read through it
 claude deny  Bash  "{\"command\":\"cat $T/hs-link/secrets/x\"}"
 claude deny  Read  "{\"file_path\":\"$T/hs-link/secrets/x\"}"
 
+echo "== AUD-101: agy edit_file (Target/Replacement) on pyproject.toml"
+PP2="$T/pyrepo2"
+mkdir -p "$PP2"
+printf '[project]\nname = "x"\ndependencies = ["selectolax>=0.3"]\n\n[tool.ruff]\nline-length = 100\ntarget-version = "py312"\n\n[tool.ruff.lint]\nselect = ["E", "F"]\nignore = []\n\n[tool.mypy]\npython_version = "3.12"\nstrict = true\n' >"$PP2/pyproject.toml"
+agy deny  edit_file '{"TargetFile":"pyproject.toml","Target":"line-length = 100","Replacement":"line-length = 300"}' "$PP2"
+agy deny  edit_file '{"TargetFile":"pyproject.toml","Target":"target-version = \"py312\"","Replacement":"target-version = \"py38\""}' "$PP2"
+agy deny  edit_file '{"TargetFile":"pyproject.toml","Target":"python_version = \"3.12\"","Replacement":"python_version = \"3.8\""}' "$PP2"
+agy deny  edit_file '{"TargetFile":"pyproject.toml","Target":"select = [\"E\", \"F\"]","Replacement":"select = [\"E\"]"}' "$PP2"
+agy deny  edit_file '{"TargetFile":"pyproject.toml","Target":"ignore = []","Replacement":"ignore = [\"F401\"]"}' "$PP2"
+agy allow edit_file '{"TargetFile":"pyproject.toml","Target":"\"selectolax>=0.3\"","Replacement":"\"selectolax>=0.4\""}' "$PP2"
+agy allow edit_file '{"TargetFile":"pyproject.toml","Target":"dependencies = [\"selectolax>=0.3\"]","Replacement":"dependencies = [\"selectolax>=0.3\", \"httpx\"]"}' "$PP2"
+claude allow Edit '{"file_path":"pyproject.toml","old_string":"\"selectolax>=0.3\"","new_string":"\"selectolax>=0.4\""}' "$PP2"
+
+echo "== AUD-102: git --git-dir / --work-tree / -C still get the push checks"
+claude deny  Bash "{\"command\":\"git --git-dir=$MAINREPO/.git push\"}"
+claude deny  Bash "{\"command\":\"git --git-dir $MAINREPO/.git push\"}"
+claude deny  Bash "{\"command\":\"git --git-dir=$MAINREPO/.git push origin\"}"
+claude deny  Bash "{\"command\":\"git --git-dir=$NOGATE/.git push origin agy/nogate\"}"
+claude deny  Bash "{\"command\":\"git --git-dir $NOGATE/.git push origin agy/nogate\"}"
+claude deny  Bash "{\"command\":\"git --work-tree=$NOGATE --git-dir=$NOGATE/.git push origin feature\"}"
+claude deny  Bash "{\"command\":\"git -C $T --git-dir=nogate/.git push origin feature\"}"
+claude deny  Bash "{\"command\":\"git --work-tree $MAINREPO push\"}" "$MAINREPO"
+claude allow Bash "{\"command\":\"git --git-dir=$REPO/.git push -u origin feature\"}"
+claude allow Bash "{\"command\":\"git --git-dir $REPO/.git --work-tree $REPO status\"}"
+
+echo "== AUD-103: prose/metadata fields of agy orchestration and UI tools are not inspected"
+agy allow invoke_subagent "{\"Prompt\":\"Read $REPO/.github/workflows/ci.yml and report\",\"TypeName\":\"reviewer\"}"
+agy allow send_message    "{\"Message\":\"Checked $REPO/.claude/settings.json\"}"
+agy allow update_steps    '{"steps":[{"title":"Check /.github/workflows/ci.yml","status":"pending"}]}'
+agy allow run_command     '{"CommandLine":"ls -la","toolSummary":"Check handling of dummy.env"}'
+agy allow run_command     '{"CommandLine":"ls -la","toolSummary":"Look at .github/workflows/ci.yml"}'
+agy deny  run_command     '{"CommandLine":"cat dummy.env","toolSummary":"list files"}'
+agy deny  run_command     '{"CommandLine":"rm -rf .github","toolSummary":"clean up"}'
+agy deny  write_file      "{\"file_path\":\"$REPO/.github/workflows/ci.yml\",\"content\":\"x\",\"toolSummary\":\"notes\"}"
+agy deny  edit_file       "{\"TargetFile\":\"$REPO/.claude/settings.json\",\"Target\":\"a\",\"Replacement\":\"b\",\"toolSummary\":\"x\"}"
+agy deny  write_file      "{\"file_path\":\"$REPO/.env\",\"content\":\"X=1\"}"
+
+echo "== AUD-104: here-strings are unwrapped like bash -c"
+claude deny  Bash '{"command":"bash <<< '"'"'incus list'"'"'"}'
+claude deny  Bash '{"command":"sh <<< '"'"'rm -rf .github'"'"'"}'
+claude deny  Bash '{"command":"bash <<< '"'"'tailscale serve reset'"'"'"}'
+claude deny  Bash '{"command":"bash <<<\"incus list\""}'
+claude deny  Bash '{"command":"zsh -s <<< \"git push origin main\""}'
+claude deny  Bash '{"command":"cd /tmp && /bin/bash <<< '"'"'incus exec x -- ls'"'"'"}'
+claude allow Bash '{"command":"bash <<< '"'"'echo hello'"'"'"}'
+claude allow Bash '{"command":"grep foo <<< '"'"'incus list'"'"'"}'
+
+echo "== AUD-105: git commit messages never trigger a deny; chained commands are still checked"
+claude allow Bash '{"command":"git commit -m \"docs: explain push to main\" && git push -u origin feature"}'
+claude allow Bash '{"command":"git commit -m \"fix: push staging banner\" && git push -u origin feature"}'
+claude allow Bash '{"command":"git commit -m \"fix: guard push -f\" && git push -u origin feature"}'
+claude allow Bash '{"command":"git commit -m \"docs: migrate -> pyproject.toml\""}'
+claude allow Bash '{"command":"git commit -m \"docs: refer -> .github/workflows/ci.yml\""}'
+claude allow Bash '{"command":"git commit -am '"'"'never read .env or ~/.ssh'"'"'"}'
+claude allow Bash '{"command":"git commit --message=\"incus list; tailscale serve reset\""}'
+claude allow Bash '{"command":"git -C . commit -q -m \"a > .github/x\" -m \"push origin main\""}'
+claude deny  Bash '{"command":"git commit -m \"docs\" && git push origin main"}'
+claude deny  Bash '{"command":"git commit -m \"docs\" && git push -f origin feature"}'
+claude deny  Bash '{"command":"git commit -m \"docs\" > .github/x"}'
+claude deny  Bash '{"command":"git commit -m \"docs\" && echo x > pyproject.toml"}'
+claude deny  Bash '{"command":"git commit -m \"docs\" && incus list"}'
+claude deny  Bash '{"command":"git commit -m \"$(cat ~/.ssh/id_rsa)\""}'
+claude deny  Bash '{"command":"git commit -n -m \"docs\""}'
+
 echo "== fails closed: a crash (exit 1) blocks, never allows"
 mkdir -p "$T/badjq"
 printf '#!/bin/sh\nexit 1\n' >"$T/badjq/jq" && chmod +x "$T/badjq/jq"
