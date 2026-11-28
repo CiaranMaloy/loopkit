@@ -91,12 +91,23 @@ printf 'lint:\n\ttrue\ntest:\n\ttrue\ncheck:\n\ttrue\n' >Makefile
 
 echo "== review sets LOOP_AUTHOR_ENGINE so a quota fallback cannot self-review"
 reset; pr_json claude/x "feat: x"
-stub agy "echo 'Error: 429 Too Many Requests' >&2; exit 1"
+stub agy "echo 'Error: RESOURCE_EXHAUSTED: Quota exceeded for quota metric generate_requests_per_day' >&2; exit 1"
 "$REVIEW" --run run1 7 >/dev/null 2>"$T/err"; rc=$?
 expect_rc 75 "$rc" "claude-authored PR: agy over quota -> stop, not claude"
 expect_not_contains "$(calls)" "claude -p" "claude never reviewed its own PR"
 stub agy "echo \"agy \$*\" >>\"$T/calls\"; printf '%s' \"\$2\" >\"$T/agy.prompt\"
 if [ -n \"\${STUB_OUT:-}\" ]; then cat \"\$STUB_OUT\"; else echo '# Review'; echo 'APPROVE by agy'; fi"
+
+echo "== a review whose text talks about rate limits is just a review"
+reset; pr_json claude/x "feat: x"
+stub sleep "echo \"\$1\" >>\"$T/sleeps\""
+printf '# Review\nREQUEST CHANGES\n| REV-001 | Major | api.py:9 | no retry on HTTP 429 / rate limit exceeded; quota exceeded is swallowed | add backoff |\n' >"$T/ratetext.md"
+out="$(STUB_OUT="$T/ratetext.md" "$REVIEW" --run run1 7 2>"$T/err")"; rc=$?
+expect_rc 0 "$rc" "review mentioning 429/rate limit/quota succeeds"
+expect_contains "$(cat "$RD/review.md")" "no retry on HTTP 429" "review.md written as is"
+expect_not_contains "$(calls)" "claude -p" "no fallback to claude"
+[ ! -f "$T/sleeps" ] && ok "no retry" || bad "retried on review text"
+rm -f "$STUB/sleep"
 
 echo "== user audit: never against production ports"
 for u in http://10.77.0.10:8081/ https://homeserver.tail74994d.ts.net:9081/ http://127.0.0.1:8083; do
