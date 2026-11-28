@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Unified runner for claude and agy headless prompts with model tiers (high|fast),
-# automatic quota fallback, per-run spend/turn caps, and JSONL trace logging to loop-logs/.
+# automatic quota fallback, per-run spend/turn caps, and JSONL trace logging to .loop/traces.jsonl.
+# Every run starts with loopkit/prune.sh (keeps the last 3 .loop/runs and 2 loopkit-audit folders).
 # Usage: loopkit/engine.sh <claude|agy> <profile> <prompt-file> [high|fast]
 set -euo pipefail
 
@@ -10,7 +11,7 @@ usage() {
   echo "Usage: $0 <claude|agy> <profile> <prompt-file> [high|fast]" >&2
   echo "  profile: 'default' | '-' | settings JSON path | (agy: auto|plan|accept-edits)" >&2
   echo "  tier:    'high' (default: opus / gemini-4-neon-high) | 'fast' (sonnet / gemini-3.8-flash-medium)" >&2
-  echo "  env:     OUTPUT_FORMAT=text|json, LOOP_PHASE=unknown, LOOP_LOG_DIR=loop-logs," >&2
+  echo "  env:     OUTPUT_FORMAT=text|json, LOOP_PHASE=unknown, LOOP_LOG_DIR=.loop," >&2
   echo "           MAX_TURNS='', MAX_BUDGET_USD='', PRINT_TIMEOUT='15m'," >&2
   echo "           CLAUDE_HIGH_MODEL, CLAUDE_FAST_MODEL, AGY_HIGH_MODEL, AGY_FAST_MODEL" >&2
   exit 2
@@ -26,7 +27,7 @@ PROMPT_FILE="$3"
 TIER="${4:-${LOOP_TIER:-high}}"
 OUTPUT_FORMAT="${OUTPUT_FORMAT:-text}"
 LOOP_PHASE="${LOOP_PHASE:-unknown}"
-LOOP_LOG_DIR="${LOOP_LOG_DIR:-loop-logs}"
+LOOP_LOG_DIR="${LOOP_LOG_DIR:-.loop}"
 MAX_TURNS="${MAX_TURNS:-}"
 MAX_BUDGET_USD="${MAX_BUDGET_USD:-}"
 PRINT_TIMEOUT="${PRINT_TIMEOUT:-15m}"
@@ -64,6 +65,9 @@ if [ ! -f "$PROMPT_FILE" ] || [ ! -r "$PROMPT_FILE" ]; then
   echo "Error: prompt file not readable: $PROMPT_FILE" >&2
   exit 2
 fi
+
+# Prune old run output first. A pruning problem never stops the model call.
+"$(dirname "${BASH_SOURCE[0]}")/prune.sh" >&2 || echo "loopkit/engine.sh: prune.sh failed (continuing)" >&2
 
 mkdir -p "$LOOP_LOG_DIR"
 TRACE_FILE="${LOOP_LOG_DIR}/traces.jsonl"

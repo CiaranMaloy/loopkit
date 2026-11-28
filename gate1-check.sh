@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Gate 1 check (Automated -> Staging). REPORT ONLY: never merges, never edits the repo.
 # Run from the repo checkout. Every check runs even if an earlier one fails.
-# Usage: loopkit/gate1-check.sh <PR-number>
+# Usage: loopkit/gate1-check.sh <PR-number> [<run-id>]   (run id default: LOOP_RUN_ID, else the
+#        newest folder in .loop/runs)
 # Exit:  0 if Gate 1 would pass, 1 otherwise, 2 on usage error.
 set -uo pipefail
 export PATH="$PATH:$HOME/.local/bin"
@@ -9,7 +10,7 @@ LOOPKIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PR="${1:-}"
 if ! [[ "$PR" =~ ^[0-9]+$ ]]; then
-  echo "Usage: $0 <PR-number>" >&2
+  echo "Usage: $0 <PR-number> [<run-id>]" >&2
   exit 2
 fi
 
@@ -53,16 +54,21 @@ fi
 if "$LOOPKIT/noqa-count.sh" staging >"$TMP/noqa" 2>&1; then pass "noqa/type:ignore count not increased"; else fail "noqa/type:ignore count not increased"; tailout "$TMP/noqa" 3; fi
 if "$LOOPKIT/golden.sh" golden >"$TMP/golden" 2>&1; then pass "golden/ cases pass"; else fail "golden/ cases pass"; tailout "$TMP/golden" 3; fi
 
-for kind in usability-study plan-audit; do
-  latest="$(find "$kind" -path "$kind/iter-*/summary.json" 2>/dev/null | sort -V | tail -n 1)"
-  if [ -z "$latest" ]; then
-    fail "$kind: latest summary has blocker + major == 0" "no $kind/iter-*/summary.json"
-  elif jq -e '(.blocker + .major) == 0' "$latest" >/dev/null 2>&1; then
-    pass "$kind: latest summary has blocker + major == 0 ($latest)"
-  else
-    fail "$kind: latest summary has blocker + major == 0" "$latest: blocker=$(jq .blocker "$latest") major=$(jq .major "$latest")"
-  fi
-done
+# Triage (loopkit/review.sh --triage) must leave no FIX items.
+RUNS="${LOOP_RUNS_DIR:-.loop/runs}"
+RUN_ID="${2:-${LOOP_RUN_ID:-}}"
+if [ -z "$RUN_ID" ] && [ -d "$RUNS" ]; then
+  RUN_ID="$(find "$RUNS" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn | head -n 1 | cut -d' ' -f2-)"
+fi
+TRIAGE="$RUNS/${RUN_ID:-?}/triage.md"
+if [ -z "$RUN_ID" ] || [ ! -f "$TRIAGE" ]; then
+  fail "triage: no FIX items left" "no $TRIAGE (run loopkit/review.sh --triage)"
+elif ! grep -qE '^## FIX *$' "$TRIAGE"; then
+  fail "triage: no FIX items left" "$TRIAGE has no '## FIX' section"
+else
+  open_fix="$(awk '/^## /{on = ($2 == "FIX"); next} on && /^- / && !/^- *none *$/' "$TRIAGE" | grep -c . || true)"
+  if [ "$open_fix" -eq 0 ]; then pass "triage: no FIX items left ($TRIAGE)"; else fail "triage: no FIX items left" "$TRIAGE: FIX=$open_fix"; fi
+fi
 
 NWO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)"
 # shellcheck disable=SC2016  # GraphQL variables, not shell

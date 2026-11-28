@@ -24,14 +24,41 @@ done
 
 echo "== documented usage matches the scripts"
 grep -q 'engine.sh <claude|agy> <profile> <prompt-file> \[high|fast\]' "$LOOPKIT_DIR/engine.sh" && ok "engine.sh signature" || bad "engine.sh signature drifted"
-grep -q -- '--role <role>' "$LOOPKIT_DIR/review.sh" && ok "review.sh --role" || bad "review.sh --role missing"
+for o in --run --user-audit --triage --bugs-from; do grep -q -- "$o" "$LOOPKIT_DIR/review.sh" && ok "review.sh $o" || bad "review.sh $o missing"; done
 grep -q -- '--wait' "$LOOPKIT_DIR/human-queue.sh" && ok "human-queue.sh --wait" || bad "human-queue.sh --wait missing"
 for a in write read resume; do grep -qE "^  $a\)" "$LOOPKIT_DIR/checkpoint.sh" && ok "checkpoint.sh $a" || bad "checkpoint.sh $a missing"; done
 for v in MAX_TURNS MAX_BUDGET_USD PRINT_TIMEOUT; do grep -q "$v" "$LOOPKIT_DIR/engine.sh" && ok "engine.sh honours $v" || bad "engine.sh ignores $v"; done
-for r in senior-engineer security project-manager ux design-engineer legal-compliance; do
-  grep -qE "^## .*\(\`$r\`\)" "$SKILL/references/review-roles.md" && grep -q "$r" "$LOOPKIT_DIR/review.sh" \
-    && ok "review role $r documented and supported" || bad "review role $r mismatch"
+
+echo "== pipeline: plan, one review, one user audit, triage, fix, gates"
+[ ! -e "$SKILL/references/review-roles.md" ] && ok "review-roles.md deleted" || bad "review-roles.md still present"
+for w in senior-engineer design-engineer legal-compliance project-manager usability-study plan-audit synthetic summary.json spec.md DESIGN.md tasks.md loop-logs loop-state; do
+  if grep -qF -- "$w" <<<"$ALL" || grep -qF -- "$w" "$LOOPKIT_DIR"/*.sh "$LOOPKIT_DIR/README.md"; then bad "removed concept still mentioned: $w"; else ok "gone: $w"; fi
 done
+headings="$(grep -E '^### [0-9]\. ' "$SKILL/SKILL.md" | sed -E 's/^### [0-9]\. //; s/ \(.*//')"
+want=$'Plan\nBuild\nReview\nUser audit\nTriage\nFix\nGate 1\nGates 2 + 3'
+[ "$headings" = "$want" ] && ok "SKILL.md phases: Plan, Build, Review, User audit, Triage, Fix, Gate 1, Gates 2 + 3" || bad "phases: $(tr '\n' ',' <<<"$headings")"
+for f in plan.md review.md user-audit.md triage.md; do
+  grep -qF "\`$f\`" "$SKILL/SKILL.md" && grep -qF "\`$f\`" "$SKILL/references/findings-format.md" && ok "run file $f documented" || bad "run file $f not documented"
+done
+grep -qF '`.loop/runs/<run-id>/` (gitignored), **at most 4 files**' "$SKILL/SKILL.md" && ok "4-file limit in .loop/runs/<run-id>/" || bad "4-file limit missing"
+grep -qF '.loop/' "$SKILL/references/project-scaffold.md" && ok ".loop/ is gitignored by the scaffold" || bad ".gitignore .loop/ missing"
+for l in FIX DEFER DROP; do
+  grep -qF "**$l**" "$SKILL/SKILL.md" && grep -qF "\`$l\`" "$SKILL/references/findings-format.md" && grep -qE "^  $l +- " "$LOOPKIT_DIR/review.sh" \
+    && ok "triage label $l in SKILL.md, findings-format.md and the review.sh prompt" || bad "triage label $l inconsistent"
+done
+grep -q 'one combined checklist' "$SKILL/SKILL.md" && grep -q 'Tests that would actually fail if the code were broken' "$LOOPKIT_DIR/review.sh" && ok "one combined review checklist" || bad "combined checklist missing"
+grep -q 'Accept the AI-generated code as it is' "$SKILL/SKILL.md" && grep -q 'Accept the code as it is' "$LOOPKIT_DIR/review.sh" && ok "user audit accepts the code as it is" || bad "accept-as-is rule missing"
+grep -q 'axe-core' "$LOOPKIT_DIR/review.sh" && grep -q 'top 10' "$SKILL/SKILL.md" && ok "user audit: Playwright + axe-core, top 10" || bad "user audit spec missing"
+grep -q 'after \*\*2 iterations\*\*' "$SKILL/SKILL.md" && ok "fix loop: max 2 iterations" || bad "fix iteration limit missing"
+grep -q 'One task per PR into `staging`' "$SKILL/SKILL.md" && ok "one task per PR into staging" || bad "one-task-per-PR rule missing"
+grep -q 'last 3 runs' "$SKILL/SKILL.md" && grep -q 'LOOP_KEEP_RUNS:-3' "$LOOPKIT_DIR/prune.sh" && grep -q 'last 2 dated folders' "$SKILL/SKILL.md" && grep -q 'LOOP_KEEP_AUDITS:-2' "$LOOPKIT_DIR/prune.sh" \
+  && ok "prune limits match (3 runs, 2 audit folders)" || bad "prune limits differ"
+grep -q 'prune.sh' "$LOOPKIT_DIR/engine.sh" && ok "engine.sh runs prune.sh" || bad "engine.sh does not prune"
+grep -q 'triage.md' "$LOOPKIT_DIR/gate1-check.sh" && grep -q 'triage.md` has no FIX items' "$SKILL/SKILL.md" && ok "Gate 1 checks triage.md" || bad "Gate 1 triage check missing"
+grep -q 'changelog.sh' "$SKILL/SKILL.md" && grep -q 'changelog.sh' "$SKILL/references/gates-and-checks.md" && ok "promotion PR carries changelog.sh output" || bad "changelog missing from promotion PR"
+sk_phases="$(sed -nE 's/^After every phase.*Phases: (.*)\.$/\1/p' "$SKILL/SKILL.md" | tr -d '`' | tr -d ' ')"
+ff_phases="$(sed -nE 's/^Phase names in order: (.*)$/\1/p' "$SKILL/references/findings-format.md" | sed -E 's/ \([^)]*\)//g' | tr -d '`.' | tr -d ' ')"
+[ -n "$sk_phases" ] && [ "$sk_phases" = "$ff_phases" ] && ok "checkpoint phases agree ($sk_phases)" || bad "checkpoint phases differ: [$sk_phases] vs [$ff_phases]"
 
 echo "== labels"
 skill_labels="$(sed -nE 's/^\| `([a-z:-]+)` \|.*/\1/p' "$SKILL/references/gates-and-checks.md" | sort -u)"
@@ -109,9 +136,6 @@ if grep -rqE -- 'semgrep( scan)? [^`]*--config[ =]auto' "$SKILL" "$LOOPKIT_DIR"/
 else
   ok "no semgrep --config auto anywhere"
 fi
-SG="$(sed -nE 's/^SEMGREP_CONFIG \?= (.*)$/\1/p' "$LOOPKIT_DIR/Makefile.template")"
-[ -n "$SG" ] && grep -qF "default \`$SG\`" "$SKILL/references/review-roles.md" \
-  && ok "review-roles names the Makefile's semgrep ruleset ($SG)" || bad "review-roles does not name the Makefile ruleset '$SG'"
 
 echo "== templates"
 n=0

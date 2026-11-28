@@ -12,6 +12,8 @@ trap 'rm -rf "$T"' EXIT
 STUB="$T/stub-bin"
 mkdir -p "$STUB"
 export PATH="$STUB:$PATH"
+# prune.sh (run by engine.sh) must never touch the real ~/work/loopkit-audit from a test.
+export LOOPKIT_AUDIT_DIR="$T/loopkit-audit"
 PASS=0
 FAIL=0
 

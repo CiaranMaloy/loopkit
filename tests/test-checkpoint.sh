@@ -14,7 +14,7 @@ git init -q -b claude/feature . && git -c user.name=t -c user.email=t@t commit -
 
 out="$("$CP" write run1 review 2 usability-study/iter-2/summary.json plan-audit/iter-2/summary.json)"; rc=$?
 expect_rc 0 "$rc" "write ok"
-expect_contains "$out" "loop-state/run1.json" "prints state file path"
+expect_contains "$out" ".loop/state/run1.json" "prints state file path"
 j="$("$CP" read run1)"
 [ "$(jq -r .phase <<<"$j")" = review ] && ok "phase stored" || bad "phase"
 [ "$(jq -r .iteration <<<"$j")" = 2 ] && ok "iteration stored as number" || bad "iteration"
@@ -26,7 +26,7 @@ j="$("$CP" read run1)"
 r="$("$CP" resume run1)"
 expect_contains "$r" "fix-loop" "resume shows latest phase"
 expect_contains "$r" "3" "resume shows latest iteration"
-[ -z "$(find loop-state -name '.run1.*')" ] && ok "no temp files left behind" || bad "temp files left"
+[ -z "$(find .loop/state -name '.run1.*')" ] && ok "no temp files left behind" || bad "temp files left"
 
 LOOP_STATE_DIR="$T/elsewhere" "$CP" write run2 build 1 >/dev/null
 [ -f "$T/elsewhere/run2.json" ] && ok "LOOP_STATE_DIR respected" || bad "LOOP_STATE_DIR ignored"

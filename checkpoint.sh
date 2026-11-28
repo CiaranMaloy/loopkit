@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Read, write, or resume loop checkpoints in loop-state/<run-id>.json.
+# Read, write, or resume loop checkpoints in .loop/state/<run-id>.json (gitignored).
 # Usage:
 #   loopkit/checkpoint.sh write <run-id> <phase> <iteration> [summary-path ...]
 #   loopkit/checkpoint.sh read <run-id>
 #   loopkit/checkpoint.sh resume <run-id>
 set -euo pipefail
 
-STATE_DIR="${LOOP_STATE_DIR:-loop-state}"
+STATE_DIR="${LOOP_STATE_DIR:-.loop/state}"
 
 usage() {
   echo "Usage:" >&2
