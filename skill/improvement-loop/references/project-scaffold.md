@@ -119,7 +119,7 @@ jobs:
 
 ---
 
-## 4. `golden/` Folder Layout (10–20 Human-Agreed Real Cases)
+## 4. `golden/` Folder Layout (5–20 Human-Agreed Real Cases, Sized to the App)
 
 ```text
 golden/
@@ -127,7 +127,7 @@ golden/
 ├── cases/
 │   ├── 01-case.json   # Real input + expected output
 │   ├── 02-case.json
-│   └── ...            # 10–20 real cases agreed by human in Phase 1
+│   └── ...            # 5–20 real cases, sized to the app, agreed by human in Phase 1
 └── test_golden.py     # Pytest harness executed by `loopkit/golden.sh golden`
 ```
 

@@ -56,7 +56,7 @@ pylint --disable=all --enable=duplicate-code --min-similarity-lines=8 --fail-und
 |---|---|---|---|
 | **Level 1: After each edit** | `PostToolUse` on file edit/write | `ruff format` + `ruff check --fix` on the edited `.py` file | `$HOME/work/loopkit/post-edit-lint.sh` |
 | **Level 2: End of each turn** | `Stop` hook | `ruff check` + `mypy --strict` + changed-file `pytest`, capped at 20 lines | `$HOME/work/loopkit/stop-check.sh` |
-| **Level 3: Commit / Pre-review / CI** | `make test` | Full `make lint` (`ruff`, `mypy --strict`, `pylint` duplicate-code, `bandit`, `semgrep`, `shellcheck`, `hadolint`, `gitleaks`) + `pytest` + `pip-audit` + `noqa-count.sh` + `golden.sh` | `Makefile` (from `$HOME/work/loopkit/Makefile.template`) + `.github/workflows/ci.yml` (one job named `check`, the required status check, running `make check` = lint then tests) |
+| **Level 3: Commit / Pre-review / CI** | `make check` (lint, then `make test`) | Full `make lint` (`ruff`, `mypy --strict`, `pylint` duplicate-code, `bandit`, `semgrep`, `shellcheck`, `hadolint`, `gitleaks`) + `pytest` + `pip-audit` + `noqa-count.sh` + `golden.sh` | `Makefile` (from `$HOME/work/loopkit/Makefile.template`) + `.github/workflows/ci.yml` (one job named `check`, the required status check, running `make check` = lint then tests) |
 
 ---
 
@@ -238,7 +238,7 @@ One `PreToolUse` hook for both engines (Claude Code: matcher above; agy: `"match
 - `gh api` writes to rulesets or branch protection, `gh api -X PATCH|PUT|DELETE repos/<o>/<r>`, `gh repo edit|delete|rename|archive`, `gh secret|variable set|delete`, `gh ruleset create|edit|delete`
 - Printing credentials or the environment: `gh auth token`, `printenv`, `env`
 - Any reference to `GH_BOT_TOKEN` / `GITHUB_BOT_TOKEN` (only `loopkit/bot-merge.sh` uses them)
-- Production infrastructure (always a `human:decision` item): `tailscale serve`/`funnel` (except `status`), `tailscale up`/`down`/`set`; any `incus` command; state-changing `systemctl` / `service` (read-only `status`, `is-active`, `show`, `list-units` stay allowed); `docker compose` actions (`up`, `down`, `restart`, `pull`, `exec`, ...) on any project not named `*-staging` / `*-preview` (no `-p` means the folder name, i.e. production); `docker stop`/`rm`/`kill`/`restart`/... on containers not named `*-staging*` / `*-preview*`; `gh workflow run|enable|disable` and `gh api` writes to Actions runners or workflows; `ssh`/`scp`/`rsync` to the VMs (`openclaw-ciaran` `10.77.0.10`, `agents` `10.10.164.x`)
+- Production infrastructure (always a `human:decision` item): `tailscale serve`/`funnel` (except `status`), `tailscale up`/`down`/`set`; any `incus` command; state-changing `systemctl` / `service` (read-only `status`, `is-active`, `show`, `list-units` stay allowed); `docker compose` actions (`up`, `down`, `restart`, `pull`, `exec`, ...) on any project not named `*-staging` / `*-preview` (no `-p` means the folder name, i.e. production); `docker stop`/`rm`/`kill`/`restart`/... on containers not named `*-staging*` / `*-preview*`; any `docker run` / `create` except the user-audit browser `docker run --rm ... mcr.microsoft.com/playwright/mcp[:tag] ...` with no mounts (`-v`, `--mount`, `--volumes-from`, `--tmpfs`), no `--privileged` / `--device` / `--cap-add` / `--security-opt` / `--env-file` / `--link`, no `--pid`/`--ipc`/`--uts`/`--userns host`, network only `host`/`bridge`/`none`, and no production port (808N/908N) in the command; `gh workflow run|enable|disable` and `gh api` writes to Actions runners or workflows; `ssh`/`scp`/`rsync` to the VMs (`openclaw-ciaran` `10.77.0.10`, `agents` `10.10.164.x`)
 
 Shell checks are best-effort pattern matches and can be bypassed by a determined agent (e.g. a script that does the forbidden thing indirectly); the GitHub rulesets checked by `check-repo-rules.sh` are the server-side backstop for pushes and merges. **agy** has no declarative `permissions.deny`, so in agy these rules are enforced only by this hook.
 
@@ -272,7 +272,7 @@ Checks that each loopkit script exists, is executable, passes `shellcheck` and h
 | Production health check and alert | `tests/test-check-live.sh` |
 | Level 1 lint (after each edit) | `tests/test-post-edit-lint.sh` |
 | Level 2 lint (end of each turn, loop guards) | `tests/test-stop-check.sh` |
-| Level 3 lint (`make lint` / `make test`, each tool can fail the build) | `tests/test-makefile-template.sh` |
+| Level 3 lint (`make lint` / `make check`, each tool can fail the build) | `tests/test-makefile-template.sh` |
 | Model gateway, tiers, fallback, traces | `tests/test-engine.sh` |
 | Deterministic-first review, cross-model reviewer choice | `tests/test-review.sh` |
 | Gate 1 report-only check; bot-only merge into `staging` | `tests/test-gate1-check.sh`, `tests/test-bot-merge.sh` |

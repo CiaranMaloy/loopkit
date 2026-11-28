@@ -101,4 +101,25 @@ t="$(traces)"
 expect_contains "$t" '"tokens":19421' "tokens = input + output + cache creation + cache reads (2+4+9972+9443)"
 expect_contains "$t" '"cache_tokens":19415' "cache_tokens recorded separately"
 
+echo "== quota fallback never makes the author review its own work"
+reset
+printf 'NTFY_URL=http://ntfy.invalid/loop\n' >"$T/notify.env"; chmod 600 "$T/notify.env"
+stub curl "printf '%s\\n' \"\$@\" >>\"$T/curl.args\"; exit 0"
+out="$(LOOP_NOTIFY_ENV="$T/notify.env" LOOP_AUTHOR_ENGINE=claude LOOP_PHASE=review STUB_AGY_MODE=ratelimit "$ENGINE" agy default prompt.md high 2>"$T/err")"; rc=$?
+expect_rc 75 "$rc" "stops (exit 75) instead of falling back to the author"
+[ ! -f "$T/claude.args" ] && ok "the author engine (claude) was never called" || bad "claude was called to review its own work"
+expect_contains "$(cat "$T/err")" "would make claude (the author) review its own work" "says why it stopped"
+expect_contains "$(cat "$T/curl.args" 2>/dev/null)" "would make claude (the author) review its own work" "notified the human"
+[ "$(trace_count)" -eq 1 ] && ok "only the primary call is traced" || bad "trace lines: $(trace_count)"
+reset; rm -f "$T/curl.args"
+out="$(LOOP_AUTHOR_ENGINE=agy STUB_CLAUDE_MODE=ratelimit "$ENGINE" claude default prompt.md high 2>/dev/null)"; rc=$?
+expect_rc 75 "$rc" "same the other way round (author agy, reviewer claude)"
+[ ! -f "$T/agy.args" ] && ok "agy (the author) never called" || bad "agy called"
+reset
+out="$(LOOP_AUTHOR_ENGINE=claude STUB_CLAUDE_MODE=ratelimit "$ENGINE" claude default prompt.md high 2>/dev/null)"; rc=$?
+expect_rc 0 "$rc" "fallback still allowed when it does not switch to the author (author writing, falls back to agy)"
+expect_contains "$out" "agy-ok" "fallback to the non-author engine works"
+reset
+LOOP_AUTHOR_ENGINE=gpt "$ENGINE" agy default prompt.md >/dev/null 2>&1; expect_rc 2 $? "unknown LOOP_AUTHOR_ENGINE rejected"
+
 finish

@@ -41,14 +41,17 @@ case $? in
   *) fail "CI checks on the PR are green"; tailout "$TMP/checks" ;;
 esac
 
+# The one gate command (and the required CI check): make check = lint, then tests.
 if ! command -v make >/dev/null 2>&1; then
-  fail "make test passes" "make is not installed"
+  fail "make check passes" "make is not installed"
 elif [ ! -f Makefile ]; then
-  fail "make test passes" "no Makefile"
-elif make test >"$TMP/make" 2>&1; then
-  pass "make test passes"
+  fail "make check passes" "no Makefile"
+elif ! grep -qE '^check:' Makefile; then
+  fail "make check passes" "Makefile has no 'check:' target (lint, then tests)"
+elif make check >"$TMP/make" 2>&1; then
+  pass "make check passes"
 else
-  fail "make test passes"; tailout "$TMP/make" 8
+  fail "make check passes"; tailout "$TMP/make" 8
 fi
 
 if "$LOOPKIT/noqa-count.sh" staging >"$TMP/noqa" 2>&1; then pass "noqa/type:ignore count not increased"; else fail "noqa/type:ignore count not increased"; tailout "$TMP/noqa" 3; fi
@@ -81,10 +84,11 @@ UNRESOLVED="$(gh api graphql -f query='
   --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)] | length' 2>/dev/null || echo "?")"
 if [ "$UNRESOLVED" = 0 ]; then pass "zero unresolved review threads"; else fail "zero unresolved review threads" "unresolved=$UNRESOLVED"; fi
 
-if [ -n "${GH_BOT_TOKEN:-${GITHUB_BOT_TOKEN:-}}" ]; then
-  pass "bot token available for the merge (loopkit/bot-merge.sh)"
+# The merge identity (GH_BOT_TOKEN, else the ambient gh login): not the human, Write not Admin.
+if "$LOOPKIT/bot-merge.sh" --dry-run "$PR" >"$TMP/bot" 2>&1; then
+  pass "bot identity can merge ($(sed -nE 's/^bot-merge: PR #[0-9]+ \(.*\) as (.*)$/\1/p' "$TMP/bot"))"
 else
-  fail "bot token available for the merge (loopkit/bot-merge.sh)" "GH_BOT_TOKEN not set"
+  fail "bot identity can merge" "loopkit/bot-merge.sh --dry-run refused"; tailout "$TMP/bot" 3
 fi
 
 echo

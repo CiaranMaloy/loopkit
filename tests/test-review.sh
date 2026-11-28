@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $(MAKE) in fixture Makefiles
 # Tests for review.sh (review, user audit, triage) with stub make, gh, claude and agy
 # (no network, no model calls).
 # shellcheck source=lib.sh
@@ -44,7 +45,7 @@ echo "== deterministic-first: no Makefile -> refuse, no model call"
 reset; pr_json claude/x "feat: x"
 "$REVIEW" --run run1 7 >/dev/null 2>&1; expect_rc 1 $? "refuses without Makefile"
 expect_not_contains "$(calls)" "agy " "no model called"
-printf 'test:\n\ttrue\n' >Makefile
+printf 'lint:\n\ttrue\ntest:\n\ttrue\ncheck:\n\ttrue\n' >Makefile
 
 echo "== deterministic-first: make test fails -> abort, no model call, no gh"
 reset
@@ -62,7 +63,8 @@ reset; pr_json claude/fix-login "fix: login"
 mkdir -p "$RD"; echo "PLAN-MARKER AC-001" >"$RD/plan.md"
 out="$("$REVIEW" --run run1 7 2>/dev/null)"; rc=$?
 expect_rc 0 "$rc" "review runs"
-expect_contains "$(calls)" "make test" "make test ran first"
+expect_contains "$(calls)" "make check" "make check ran first"
+expect_not_contains "$(calls)" "make test" "make test is not the gate"
 expect_contains "$out" "APPROVE by agy" "agy was the reviewer"
 expect_contains "$(calls)" "gemini-4-neon-high" "high tier by default"
 p="$(cat "$T/agy.prompt")"
@@ -71,6 +73,35 @@ for w in "Correctness against the plan" "Security" "Tests that would actually fa
 done
 [ -f "$RD/review.md" ] && ok "wrote .loop/runs/run1/review.md" || bad "review.md missing"
 expect_not_contains "$(calls)" "pr comment" "no PR comment posted"
+
+echo "== deterministic-first uses make check: lint fails, tests pass -> abort"
+reset; pr_json claude/x "feat: x"
+mv "$STUB/make" "$T/make.stub"
+printf 'lint:\n\t@echo LINT-FAILED; false\ntest:\n\t@echo TESTS-PASSED\ncheck:\n\t$(MAKE) lint\n\t$(MAKE) test\n' >Makefile
+"$REVIEW" --run run1 7 >/dev/null 2>"$T/err"; rc=$?
+[ "$rc" -ne 0 ] && ok "review aborts when lint fails (rc=$rc)" || bad "review ran with failing lint"
+expect_contains "$(cat "$T/err")" "LINT-FAILED" "shows the lint failure"
+expect_not_contains "$(calls)" "agy " "no model called"
+if "$REVIEW" --run run1 --user-audit --url http://127.0.0.1:8181/ 7 >/dev/null 2>&1; then bad "user audit ran with failing lint"; else ok "user audit aborts too"; fi
+printf 'lint:\n\ttrue\ntest:\n\ttrue\n' >Makefile
+"$REVIEW" --run run1 7 >/dev/null 2>"$T/err"; expect_rc 1 $? "Makefile without check: is refused"
+expect_contains "$(cat "$T/err")" "check:" "says the check: target is missing"
+mv "$T/make.stub" "$STUB/make"
+printf 'lint:\n\ttrue\ntest:\n\ttrue\ncheck:\n\ttrue\n' >Makefile
+
+echo "== review sets LOOP_AUTHOR_ENGINE so a quota fallback cannot self-review"
+reset; pr_json claude/x "feat: x"
+stub agy "echo 'Error: 429 Too Many Requests' >&2; exit 1"
+"$REVIEW" --run run1 7 >/dev/null 2>"$T/err"; rc=$?
+expect_rc 75 "$rc" "claude-authored PR: agy over quota -> stop, not claude"
+expect_not_contains "$(calls)" "claude -p" "claude never reviewed its own PR"
+stub agy "echo \"agy \$*\" >>\"$T/calls\"; printf '%s' \"\$2\" >\"$T/agy.prompt\"
+if [ -n \"\${STUB_OUT:-}\" ]; then cat \"\$STUB_OUT\"; else echo '# Review'; echo 'APPROVE by agy'; fi"
+
+echo "== user audit: never against production ports"
+for u in http://10.77.0.10:8081/ https://homeserver.tail74994d.ts.net:9081/ http://127.0.0.1:8083; do
+  "$REVIEW" --run run1 --user-audit --url "$u" 7 >/dev/null 2>&1; expect_rc 2 $? "production URL refused: $u"
+done
 
 echo "== review: agy-authored PR -> claude"
 reset; pr_json agy/new-ui "feat: ui"
@@ -89,7 +120,7 @@ echo "== user audit: one persona, Playwright + axe-core, top 10, accepts the cod
 reset; pr_json claude/x "feat: x"
 LOOP_RUN_ID=run1 "$REVIEW" --user-audit --url http://127.0.0.1:8181/ 7 >/dev/null 2>&1; expect_rc 0 $? "user audit runs (run id from LOOP_RUN_ID)"
 p="$(cat "$T/agy.prompt")"
-for w in "ONE user audit" "http://127.0.0.1:8181/" "ONE realistic user persona" "Playwright" "axe-core" "at most the top 10 issues" "Accept the code as it is" "never code style" "PLAN-MARKER"; do
+for w in "ONE user audit" "http://127.0.0.1:8181/" "ONE realistic user persona" "Playwright" "axe-core" "docker run --rm --network host --entrypoint node mcr.microsoft.com/playwright/mcp" "never a production port" "at most the top 10 issues" "Accept the code as it is" "never code style" "PLAN-MARKER"; do
   expect_contains "$p" "$w" "user-audit prompt: $w"
 done
 [ -f "$RD/user-audit.md" ] && ok "wrote user-audit.md" || bad "user-audit.md missing"

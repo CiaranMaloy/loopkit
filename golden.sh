@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the repository's golden/ regression suite (10-20 human-agreed real cases).
+# Runs the repository's golden/ regression suite (5-20 human-agreed real cases, sized to the app).
 # Usage: loopkit/golden.sh [golden-dir]
 set -euo pipefail
 
@@ -8,7 +8,7 @@ GOLDEN_DIR="${1:-golden}"
 
 if [ ! -d "$GOLDEN_DIR" ]; then
   echo "Error: golden directory not found at '$GOLDEN_DIR'." >&2
-  echo "Create '$GOLDEN_DIR/' with 10-20 human-agreed cases and either golden/run.sh or golden/test_golden.py." >&2
+  echo "Create '$GOLDEN_DIR/' with 5-20 human-agreed cases (sized to the app) and either golden/run.sh or golden/test_golden.py." >&2
   exit 1
 fi
 

@@ -60,6 +60,24 @@ grep -q 'last 3 runs' "$SKILL/SKILL.md" && grep -q 'LOOP_KEEP_RUNS:-3' "$LOOPKIT
 grep -qE '^check: test$' "$LOOPKIT_DIR/Makefile.template" && grep -qF 'any(. == "check")' "$LOOPKIT_DIR/check-repo-rules.sh" \
   && ! grep -qF 'any(. == "test")' "$LOOPKIT_DIR/check-repo-rules.sh" && grep -qF '`check` status check' "$SKILL/references/gates-and-checks.md" \
   && ok "required check is 'check' (make check) in template, check-repo-rules.sh and docs" || bad "required check name differs between template, check-repo-rules.sh and docs"
+
+echo "== first-run alignment: make check, bot identity, user-audit container, golden size, no self-review"
+if grep -nE '`make test`' "$SKILL/SKILL.md" "$SKILL/references/gates-and-checks.md" | grep -vE 'Never use `make test` alone' | grep -q .; then
+  bad "SKILL.md/gates-and-checks.md still name make test as a gate: $(grep -nE '`make test`' "$SKILL/SKILL.md" "$SKILL/references/gates-and-checks.md" | grep -vE 'Never use' | head -n 2)"
+else ok "SKILL.md and gates-and-checks.md gate on make check"; fi
+for f in gate1-check.sh review.sh; do
+  grep -qE 'make (test|"\$target")' "$LOOPKIT_DIR/$f" && ! grep -q 'make check' "$LOOPKIT_DIR/$f" && bad "$f still gates on make test" || ok "$f gates on make check"
+done
+for w in 'A classic token is accepted (a WARN, not a FAIL) only if the bot account has Write, not Admin' 'merges as the ambient `gh` login, but only after checking that it is not the human'; do
+  grep -qF "$w" "$SKILL/SKILL.md" && grep -qF "$w" "$SKILL/references/gates-and-checks.md" && ok "token rule documented: ${w:0:40}..." || bad "token rule missing: $w"
+done
+grep -q 'warn "$label: fine-grained token"' "$LOOPKIT_DIR/check-repo-rules.sh" && grep -qF 'write|maintain) ;;' "$LOOPKIT_DIR/bot-merge.sh" \
+  && ok "check-repo-rules WARNs on classic, bot-merge requires Write" || bad "token handling differs from the docs"
+grep -qF 'mcr.microsoft.com/playwright/mcp' "$SKILL/SKILL.md" && grep -qF 'mcr\.microsoft\.com/playwright/mcp' "$LOOPKIT_DIR/protect-config.sh" && grep -qF 'mcr.microsoft.com/playwright/mcp' "$LOOPKIT_DIR/review.sh" \
+  && ok "user-audit container image named in SKILL.md, guard and prompt" || bad "user-audit image inconsistent"
+grep -qF 'install them instead of skipping this phase' "$SKILL/SKILL.md" && bad "missing Playwright still says open a needs-human issue" || ok "no needs-human issue just for missing host Playwright"
+grep -qF '5–20 real cases, sized to the app' "$SKILL/SKILL.md" && grep -qF '5–20' "$SKILL/references/project-scaffold.md" && ! grep -qE '10[–-]20' <<<"$ALL" && ok "golden: 5-20 real cases, sized to the app" || bad "golden size not updated"
+grep -q 'LOOP_AUTHOR_ENGINE' "$LOOPKIT_DIR/engine.sh" && grep -q 'LOOP_AUTHOR_ENGINE' "$LOOPKIT_DIR/review.sh" && grep -qF 'stops instead of falling back' "$SKILL/SKILL.md" && ok "engine.sh/review.sh enforce no self-review on fallback" || bad "no-self-review fallback rule missing"
 grep -q 'prune.sh' "$LOOPKIT_DIR/engine.sh" && ok "engine.sh runs prune.sh" || bad "engine.sh does not prune"
 grep -q 'triage.md' "$LOOPKIT_DIR/gate1-check.sh" && grep -q 'triage.md` has no FIX items' "$SKILL/SKILL.md" && ok "Gate 1 checks triage.md" || bad "Gate 1 triage check missing"
 grep -q 'changelog.sh' "$SKILL/SKILL.md" && grep -q 'changelog.sh' "$SKILL/references/gates-and-checks.md" && ok "promotion PR carries changelog.sh output" || bad "changelog missing from promotion PR"

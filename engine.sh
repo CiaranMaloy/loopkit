@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Unified runner for claude and agy headless prompts with model tiers (high|fast),
 # automatic quota fallback, per-run spend/turn caps, and JSONL trace logging to .loop/traces.jsonl.
+# Cross-model rule: with LOOP_AUTHOR_ENGINE=<claude|agy> (review.sh sets it), a quota fallback
+# that would switch to the author engine stops instead (exit 75) and notifies the human, so the
+# author never reviews, audits or triages its own work.
 # Every run starts with loopkit/prune.sh (keeps the last 3 .loop/runs and 2 loopkit-audit folders).
 # Usage: loopkit/engine.sh <claude|agy> <profile> <prompt-file> [high|fast]
 set -euo pipefail
@@ -12,7 +15,7 @@ usage() {
   echo "  profile: 'default' | '-' | settings JSON path | (agy: auto|plan|accept-edits)" >&2
   echo "  tier:    'high' (default: opus / gemini-4-neon-high) | 'fast' (sonnet / gemini-3.8-flash-medium)" >&2
   echo "  env:     OUTPUT_FORMAT=text|json, LOOP_PHASE=unknown, LOOP_LOG_DIR=.loop," >&2
-  echo "           MAX_TURNS='', MAX_BUDGET_USD='', PRINT_TIMEOUT='15m'," >&2
+  echo "           MAX_TURNS='', MAX_BUDGET_USD='', PRINT_TIMEOUT='15m', LOOP_AUTHOR_ENGINE=''," >&2
   echo "           CLAUDE_HIGH_MODEL, CLAUDE_FAST_MODEL, AGY_HIGH_MODEL, AGY_FAST_MODEL" >&2
   exit 2
 }
@@ -31,6 +34,7 @@ LOOP_LOG_DIR="${LOOP_LOG_DIR:-.loop}"
 MAX_TURNS="${MAX_TURNS:-}"
 MAX_BUDGET_USD="${MAX_BUDGET_USD:-}"
 PRINT_TIMEOUT="${PRINT_TIMEOUT:-15m}"
+LOOP_AUTHOR_ENGINE="${LOOP_AUTHOR_ENGINE:-}"
 
 CLAUDE_HIGH_MODEL="${CLAUDE_HIGH_MODEL:-opus}"
 CLAUDE_FAST_MODEL="${CLAUDE_FAST_MODEL:-sonnet}"
@@ -57,6 +61,14 @@ case "$OUTPUT_FORMAT" in
   text|json) ;;
   *)
     echo "Error: OUTPUT_FORMAT must be 'text' or 'json' (got '$OUTPUT_FORMAT')" >&2
+    exit 2
+    ;;
+esac
+
+case "$LOOP_AUTHOR_ENGINE" in
+  ''|claude|agy) ;;
+  *)
+    echo "Error: LOOP_AUTHOR_ENGINE must be 'claude', 'agy' or empty (got '$LOOP_AUTHOR_ENGINE')" >&2
     exit 2
     ;;
 esac
@@ -207,6 +219,12 @@ fi
 if is_rate_limit_error "$COMBINED_FILE"; then
   FALLBACK_ENGINE="$(other_engine "$PRIMARY_ENGINE")"
   FALLBACK_MODEL="$(resolve_model "$FALLBACK_ENGINE" "$TIER")"
+  if [ -n "$LOOP_AUTHOR_ENGINE" ] && [ "$FALLBACK_ENGINE" = "$LOOP_AUTHOR_ENGINE" ]; then
+    MSG="[loop ${LOOP_PHASE}] $PRIMARY_ENGINE ($PRIMARY_MODEL) hit its rate/usage limit; falling back would make $FALLBACK_ENGINE (the author) review its own work, so the run stopped. Retry when $PRIMARY_ENGINE's quota resets."
+    echo "[$(date -Is)] loopkit/engine.sh: $MSG" >&2
+    "$(dirname "${BASH_SOURCE[0]}")/notify.sh" "$MSG" >/dev/null 2>&1 || echo "loopkit/engine.sh: notify.sh failed; tell the human." >&2
+    exit 75
+  fi
   echo "[$(date -Is)] loopkit/engine.sh: $PRIMARY_ENGINE ($PRIMARY_MODEL) hit rate/usage limit (rc=$RC); falling back once to $FALLBACK_ENGINE ($FALLBACK_MODEL)" >&2
 
   OUT_FB="$TMP_DIR/stdout_fb.txt"

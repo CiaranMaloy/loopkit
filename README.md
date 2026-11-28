@@ -11,12 +11,12 @@ Run `./test-all.sh` after any change.
 ## Components
 | File | Purpose |
 |---|---|
-| `engine.sh` | Unified runner for `claude -p` / `agy -p` with `high`/`fast` model tiers, automatic quota fallback, turn/spend caps, and JSONL traces in `.loop/traces.jsonl`; runs `prune.sh` first. |
-| `review.sh` | The three cross-model passes (`agy` <-> `claude`), each writing one file to `.loop/runs/<run-id>/`: one combined code review (`review.md`), one user audit with Playwright + axe-core (`--user-audit`, `user-audit.md`), and triage into FIX/DEFER/DROP (`--triage`, `triage.md`, `BACKLOG.md`, PR body). Review and user audit run `make test` first. |
+| `engine.sh` | Unified runner for `claude -p` / `agy -p` with `high`/`fast` model tiers, automatic quota fallback, turn/spend caps, and JSONL traces in `.loop/traces.jsonl`; runs `prune.sh` first. A fallback that would make the author (`LOOP_AUTHOR_ENGINE`) review its own work stops (exit 75) and notifies instead. |
+| `review.sh` | The three cross-model passes (`agy` <-> `claude`), each writing one file to `.loop/runs/<run-id>/`: one combined code review (`review.md`), one user audit with Playwright + axe-core (`--user-audit`, `user-audit.md`), and triage into FIX/DEFER/DROP (`--triage`, `triage.md`, `BACKLOG.md`, PR body). Review and user audit run `make check` first; the user audit falls back to the `mcr.microsoft.com/playwright/mcp` image and never targets production ports. |
 | `prune.sh` | Keeps the last 3 runs in `.loop/runs` and the last 2 dated folders in `~/work/loopkit-audit`. |
 | `changelog.sh` | Changelog for the `staging` -> `main` promotion PR: one line per squash-merged PR since the last promotion. |
 | `checkpoint.sh` | Writes, reads, and resumes phase checkpoints in `.loop/state/<run-id>.json`. |
-| `golden.sh` | Runs the repository's `golden/` regression suite (10–20 human-agreed real cases). |
+| `golden.sh` | Runs the repository's `golden/` regression suite (5–20 human-agreed real cases, sized to the app). |
 | `noqa-count.sh` | Fails if `# noqa` / `# type: ignore` count increases above `staging`/`main` or `.noqa-baseline`. |
 | `protect-config.sh` | Dual-format `PreToolUse` hook (Antigravity camelCase + Claude Code snake_case) blocking edits to `.github/`, lint/type configs, `pyproject.toml` lint/type/test settings (by any route) and hook configs, and blocking any access to secrets, SSH/gh credentials, `.env`/`.env.*` files (also through globs and symlinks), searches rooted above a secrets folder, the environment and production data; blocks pushes to main/staging, `gh api` writes, lint-gate bypasses and production infrastructure. Fails closed on a crash. Tests: `test-protect-config.sh`. |
 | `post-edit-lint.sh` | Level 1 `PostToolUse` hook (`ruff format` + `ruff check --fix`) for Antigravity and Claude Code; runs only after edit tools, never after reads. |
@@ -28,8 +28,8 @@ Run `./test-all.sh` after any change.
 | `notify.sh` | Send-only notifications reading `~/homeserver/secrets/loop-notify.env` (mode 600; Telegram, ntfy, or webhook). Never prints secrets. |
 | `check-live.sh` | Curls every production URL in `live-urls.conf`; exits 1 and alerts via `notify.sh` if any is down. Run at the start and end of every phase and setup task. |
 | `check-repo-rules.sh` | Read-only check of rulesets, CODEOWNERS, labels and bot identity for a repo. |
-| `gate1-check.sh` | Report-only Gate 1 check for a PR, including no FIX items left in the run's `triage.md` (never merges). |
+| `gate1-check.sh` | Report-only Gate 1 check for a PR: `make check`, no FIX items left in the run's `triage.md`, and `bot-merge.sh --dry-run` (never merges). |
 | `staging-check.sh` | After `bot-merge.sh`: waits for the `deploy-staging` run, checks the staging health URL, notifies the human with the link and a summary. |
-| `bot-merge.sh` | The only script that uses the bot token; squash-merges into `staging` only. |
+| `bot-merge.sh` | The only script that uses the bot token; squash-merges into `staging` only. Uses `GH_BOT_TOKEN`, else the ambient `gh` login; either must not be the human and must have Write, not Admin. |
 | `test-all.sh` | Runs shellcheck and every `tests/test-*.sh`. |
 | `Makefile.template` | Gate 1 `make lint` (`pre-commit run --all-files`, then `pylint` duplicate-code, `bandit`, `semgrep`) and `make test` (+ `pytest`, `pip-audit`, `noqa-count`, `golden`). |

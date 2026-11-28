@@ -7,8 +7,11 @@
 #                                 plus an axe-core check; top 10 issues
 #   triage      -> triage.md      every finding labelled FIX / DEFER / DROP against plan.md;
 #                                 DEFER lines go to BACKLOG.md, the PR body gets the FIX list
-# Deterministic-first: review and user-audit run `make test` (or `make lint`) BEFORE any model
-# call and stop if it fails. review.md and user-audit.md are capped at one page.
+# Deterministic-first: review and user-audit run `make check` (lint, then tests; the required CI
+# check) BEFORE any model call and stop if it fails. review.md and user-audit.md are capped at
+# one page. The user audit runs only against a preview or staging URL, never a production port
+# (808N / 908N). LOOP_AUTHOR_ENGINE is set for engine.sh so a quota fallback never makes the
+# author review its own work.
 # Usage:
 #   loopkit/review.sh [--run <run-id>] [--tier high|fast] <PR-number>
 #   loopkit/review.sh --user-audit --url <preview-url> [--run <run-id>] [--profile <p>] <PR-number>
@@ -63,6 +66,10 @@ if [ "$MODE" = user-audit ] && [ -z "$URL" ]; then
   echo "Error: --user-audit needs --url <preview-url>" >&2
   exit 2
 fi
+if [ "$MODE" = user-audit ] && [[ "$URL" =~ :(808|908)[0-9]([/?#]|$) ]]; then
+  echo "Error: $URL is a production port (808N/908N). Audit the preview (818N/918N) or staging (828N/928N) only." >&2
+  exit 2
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE_SH="$SCRIPT_DIR/engine.sh"
@@ -77,11 +84,9 @@ OUT="$TMP_DIR/out.md"
 PRECHECK_LOG="$TMP_DIR/precheck.txt"
 PRECHECK_STATUS="not run (triage reads files only)"
 precheck() {
-  local target=""
-  if [ -f Makefile ] && grep -qE '^test:' Makefile; then target="test"
-  elif [ -f Makefile ] && grep -qE '^lint:' Makefile; then target="lint"
-  else
-    echo "Error: no Makefile with 'test:' or 'lint:' target found in $(pwd); refusing to run an unverified model pass." >&2
+  local target="check"
+  if [ ! -f Makefile ] || ! grep -qE '^check:' Makefile; then
+    echo "Error: no Makefile with a 'check:' target (lint, then tests) in $(pwd); refusing to run an unverified model pass." >&2
     exit 1
   fi
   echo "Precondition: running 'make $target' before any model call..." >&2
@@ -166,7 +171,7 @@ IDs are REV-001, REV-002, ... Severity is Blocker, Major or Minor. No findings: 
 ## plan.md
 EOF
       plan_text
-      printf '\n## make test (tail)\n```text\n'
+      printf '\n## make check (tail)\n```text\n'
       tail -n 40 "$PRECHECK_LOG"
       printf '%s\n\n## PR diff %s\n%s\n' '```' "$DIFF_NOTE" '```diff'
       cat "$TMP_DIR/pr.diff"
@@ -184,8 +189,15 @@ Task: ONE user audit of the running preview at ${URL}.
    to get done, their device). State it in two lines.
 2. As that user, drive the preview with Playwright (headless Chromium): do the tasks the plan
    says the app supports, on that user's device size. Use the keyboard where that user would.
-3. Run an axe-core check on every page you visit (for example @axe-core/playwright); report
-   serious and critical violations.
+   If \`npx playwright --version\` fails on the host, use the existing image instead, exactly:
+     docker run --rm --network host --entrypoint node mcr.microsoft.com/playwright/mcp:latest -e '<script>'
+   (or --entrypoint sh ... -c '<commands>'). Always --rm; never -v, --mount, --privileged or any
+   other image; the guard refuses those. Playwright and Chromium are in the image (require
+   "playwright" from /app/node_modules).
+3. Run an axe-core check on every page you visit and report serious and critical violations.
+   In the container: npm install --no-audit --no-fund axe-core into a temp folder, then inject
+   axe.min.js with page.addScriptTag({ content }) and call axe.run().
+Only ever open ${URL} and its pages: never a production port (808N / 908N).
 4. Accept the code as it is. Judge only what the user experiences (broken or confusing flows,
    wrong results, errors, slow pages, accessibility), never code style.
 
@@ -236,7 +248,9 @@ esac
 
 ENGINE_PROFILE=default
 [ "$MODE" = user-audit ] && ENGINE_PROFILE="$PROFILE"
-LOOP_PHASE="$MODE" OUTPUT_FORMAT=text "$ENGINE_SH" "$REVIEWER_ENGINE" "$ENGINE_PROFILE" "$PROMPT_FILE" "$TIER" >"$OUT"
+AUTHOR_ENGINE=agy
+[ "$REVIEWER_ENGINE" = agy ] && AUTHOR_ENGINE=claude
+LOOP_AUTHOR_ENGINE="$AUTHOR_ENGINE" LOOP_PHASE="$MODE" OUTPUT_FORMAT=text "$ENGINE_SH" "$REVIEWER_ENGINE" "$ENGINE_PROFILE" "$PROMPT_FILE" "$TIER" >"$OUT"
 sed -i '/^```[a-z]*$/d' "$OUT"   # models often wrap the whole answer in a code fence
 
 if [ "$MODE" != triage ]; then

@@ -92,7 +92,8 @@ expect_contains "$out" "FAIL  merge commits allowed (staging -> main)" "repo mer
 expect_contains "$out" "FAIL  protect-main: merge commits allowed" "ruleset without merge method flagged"
 expect_contains "$out" "FAIL  protect-staging: restrict deletions on" "staging deletable flagged"
 expect_contains "$out" "FAIL  ambient gh login (what agents use): fine-grained token — classic token with role=admin" "classic token on an Admin bot is a FAIL"
-expect_contains "$out" "FAIL  GH_BOT_TOKEN exported" "missing bot token flagged"
+expect_contains "$out" "INFO  GH_BOT_TOKEN not set: bot-merge.sh will merge as the ambient gh login" "missing bot token is INFO (ambient login is used)"
+expect_not_contains "$out" "FAIL  GH_BOT_TOKEN" "missing bot token is not a FAIL"
 
 echo "== the required check is named 'check' (make check), not the old 'test'"
 good_fixtures

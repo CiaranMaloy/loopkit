@@ -167,7 +167,7 @@ BOT_TOK="${GH_BOT_TOKEN:-${GITHUB_BOT_TOKEN:-}}"
 if [ -n "$BOT_TOK" ]; then
   token_checks "GH_BOT_TOKEN" "$BOT_TOK"
 else
-  fail "GH_BOT_TOKEN exported for Gate 1 merges" "not set in this environment"
+  echo "INFO  GH_BOT_TOKEN not set: bot-merge.sh will merge as the ambient gh login (checked above)"
 fi
 unset BOT_TOK
 

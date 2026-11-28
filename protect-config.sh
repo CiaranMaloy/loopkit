@@ -15,8 +15,8 @@
 #   3. Shell commands that touch production infrastructure: tailscale serve/funnel/up/down/set,
 #      any incus command, state-changing systemctl/service, docker compose on any project not
 #      named *-staging/*-preview (or without its own staging/preview override file), docker
-#      stop/rm/exec/... on other containers, docker run with host-root/credential mounts or
-#      --privileged, gh workflow run/enable/disable, gh run rerun/cancel, ssh/scp/rsync to the
+#      stop/rm/exec/... on other containers, any docker run except a --rm, mount-free container
+#      of the user-audit image mcr.microsoft.com/playwright/mcp that names no production port, gh workflow run/enable/disable, gh run rerun/cancel, ssh/scp/rsync to the
 #      VMs (openclaw-ciaran 10.77.0.10, agents 10.10.164.x). These are human:decision items.
 #   4. Shell commands that: push to main/master/staging in any form (refspecs, --all, --mirror,
 #      --prune, -C <dir>, a bare push whose destination is protected), force-push, delete
@@ -751,62 +751,52 @@ gh_pr_create_reason() {
   return 1
 }
 
-# mount_reason <source> <read-only 0|1>: host paths a container must never mount.
-mount_reason() {
-  local s="$1" ro="$2" p root
-  case "$s" in /*|'~'*|.*|\$*) ;; *) return 1 ;; esac   # a named volume
-  p="$(normalise_path "$s")"
-  case "$p" in
-    /|/etc|/etc/*|/root|/root/*|/home|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/boot|/boot/*|/var|/var/lib|/var/lib/docker|/var/lib/docker/*|/run|/run/*|/var/run|/var/run/*|/usr|/usr/*|/bin|/sbin|/lib|/lib64|/opt|"$HOME"|"$HOME/".*)
-      REASON="docker run mounting $p from the host is forbidden."; return 0 ;;
-  esac
-  if is_sensitive_path "$p"; then REASON="docker run mounting secrets or production data ($p) is forbidden."; return 0; fi
-  if [ "$ro" -eq 0 ]; then
-    for root in "$HOME/work/loopkit" "$HOME/.gemini/config/skills/improvement-loop" "$HOME/.claude/skills"; do
-      if [[ "$root" == "$p" || "$root" == "$p"/* ]] || is_protected_path "$p"; then
-        REASON="docker run mounting protected files ($p) writable is forbidden."; return 0
-      fi
-    done
-  fi
-  return 1
-}
-
-docker_run_reason() {  # $@ = args after run/create
-  local x k=0 n v ro
+# docker run / create: allowed ONLY for the user-audit browser image, as a throwaway container:
+#   docker run --rm [--network host] [--entrypoint node|sh] mcr.microsoft.com/playwright/mcp[:tag] ...
+# No mounts of any kind, no devices, no extra privileges or host namespaces, no env files, no
+# joining another container's network, and no production port (808N / 908N) anywhere in the
+# command. Every other image is denied.
+PW_IMAGE_RE='^mcr\.microsoft\.com/playwright/mcp(:[A-Za-z0-9._-]+|@sha256:[0-9a-f]{64})?$'
+docker_run_reason() {  # <full command> <args after run/create...>
+  local full="$1" x k=0 n v img="" rm=0
+  shift
   local -a a=("$@")
   n="${#a[@]}"
   while [ "$k" -lt "$n" ]; do
     x="${a[$k]}"
-    v=""
     case "$x" in
-      --privileged|--privileged=true) REASON="docker run --privileged is forbidden."; return 0 ;;
-      --pid=host|--userns=host|--ipc=host|--uts=host|--cgroupns=host) REASON="docker run $x is forbidden."; return 0 ;;
-      --pid|--userns|--ipc|--uts) [ "${a[$((k + 1))]:-}" = host ] && { REASON="docker run $x host is forbidden."; return 0; } ;;
-      --cap-add=*|--cap-add) v="${x#--cap-add}"; v="${v#=}"; [ -n "$v" ] || v="${a[$((k + 1))]:-}"
-        [[ "${v^^}" =~ ^(CAP_)?(ALL|SYS_ADMIN|SYS_PTRACE|SYS_MODULE|DAC_READ_SEARCH)$ ]] && { REASON="docker run --cap-add $v is forbidden."; return 0; } ;;
-      -v|--volume) v="${a[$((k + 1))]:-}"; k=$((k + 1)) ;;
-      -v*) v="${x#-v}" ;;
-      --volume=*) v="${x#--volume=}" ;;
-      --mount|--mount=*)
-        v="${x#--mount}"; v="${v#=}"; [ -n "$v" ] || { v="${a[$((k + 1))]:-}"; k=$((k + 1)); }
-        ro=0; [[ ",$v," == *,readonly,* || ",$v," == *,ro,* || ",$v," == *,readonly=true,* || ",$v," == *,ro=true,* ]] && ro=1
-        local src
-        src="$(tr ',' '\n' <<<"$v" | sed -nE 's/^(source|src)=//p' | head -n 1)"
-        [ -n "$src" ] && mount_reason "$src" "$ro" && return 0
-        v="" ;;
+      --rm|--rm=true) rm=1 ;;
+      -v|-v*|--volume|--volume=*|--mount|--mount=*|--volumes-from|--volumes-from=*|--tmpfs|--tmpfs=*)
+        REASON="docker run with a mount (${x%%=*}) is forbidden; the user-audit container takes no mounts."; return 0 ;;
+      --privileged|--privileged=*|--device|--device=*|--device-cgroup-rule*|--gpus|--gpus=*|--cap-add|--cap-add=*|--security-opt|--security-opt=*|--env-file|--env-file=*|--link|--link=*)
+        REASON="docker run ${x%%=*} is forbidden."; return 0 ;;
+      --pid|--ipc|--uts|--userns|--cgroupns|--pid=*|--ipc=*|--uts=*|--userns=*|--cgroupns=*)
+        v="${x#*=}"; [ "$v" = "$x" ] && { v="${a[$((k + 1))]:-}"; k=$((k + 1)); }
+        [ "$v" = host ] && { REASON="docker run ${x%%=*} host is forbidden."; return 0; } ;;
+      --network|--net|--network=*|--net=*)
+        v="${x#*=}"; [ "$v" = "$x" ] && { v="${a[$((k + 1))]:-}"; k=$((k + 1)); }
+        [[ "$v" =~ ^(host|bridge|none|default)$ ]] || { REASON="docker run --network $v is forbidden (host, bridge or none only)."; return 0; } ;;
+      --*=*) ;;
+      -e|--env|-w|--workdir|-u|--user|--name|--entrypoint|-p|--publish|--shm-size|-m|--memory|--cpus|--platform|-h|--hostname|--add-host|--dns|-l|--label|--stop-signal|--stop-timeout|--pull|--log-driver|--log-opt|--restart|--ulimit|--cidfile|--expose|-a|--attach|--detach-keys|--group-add|--pids-limit|--sysctl|--init-path|--health-cmd|--mac-address|--ip|--ip6)
+        k=$((k + 1)) ;;
+      -*) ;;
+      *) img="$x"; break ;;
     esac
-    if [ -n "$v" ]; then
-      ro=0; [[ "$v" == *:ro || "$v" == *:ro,* || "$v" == *:*,ro ]] && ro=1
-      mount_reason "${v%%:*}" "$ro" && return 0
-    fi
     k=$((k + 1))
   done
+  if ! [[ "$img" =~ $PW_IMAGE_RE ]]; then
+    REASON="docker run is allowed only for the user-audit image mcr.microsoft.com/playwright/mcp (got '${img:-no image}'); other containers need the human."; return 0
+  fi
+  [ "$rm" -eq 1 ] || { REASON="docker run of the user-audit image needs --rm (a throwaway container)."; return 0; }
+  if grep -qE ':(808|908)[0-9]([^0-9]|$)' <<<"$full"; then
+    REASON="The user audit must not touch production (port 808N/908N); use the preview (818N) or staging (828N) URL."; return 0
+  fi
   return 1
 }
 
 # docker / docker compose on the host: only *-staging / *-preview projects and containers.
-docker_reason() {
-  local x k=0 n sub="" proj="" skip=0 files="" a
+docker_reason() {  # <full command>
+  local full="$1" x k=0 n sub="" proj="" skip=0 files="" a
   local -a d=("${ARGS[@]}")
   for a in "${SEG_ENV[@]}"; do
     [[ "$a" == COMPOSE_PROJECT_NAME=* ]] && proj="${a#COMPOSE_PROJECT_NAME=}"
@@ -816,7 +806,7 @@ docker_reason() {
     [ "${d[0]:-}" = container ] && d=("${d[@]:1}")
     sub="${d[0]:-}"
     case "$sub" in
-      run|create) docker_run_reason "${d[@]:1}" && return 0 ;;
+      run|create) docker_run_reason "$full" "${d[@]:1}" && return 0 ;;
       stop|kill|rm|restart|update|rename|pause|unpause|start|exec|cp|commit)
         local names=0
         n="${#d[@]}"; k=1
@@ -954,7 +944,7 @@ segment_reason() {
         ssh-key|gpg-key) [[ "${ARGS[1]:-}" =~ ^(add|delete)$ ]] && { REASON="gh ${ARGS[0]} ${ARGS[1]} is forbidden."; return 0; } ;;
         pr) [ "${ARGS[1]:-}" = create ] && gh_pr_create_reason "$dir" && return 0 ;;
       esac ;;
-    docker|docker-compose|podman) docker_reason && return 0 ;;
+    docker|docker-compose|podman) docker_reason "$full" && return 0 ;;
     incus|lxc) REASON="'incus' $INFRA_MSG"; return 0 ;;
     tailscale)
       case "${ARGS[0]:-}" in

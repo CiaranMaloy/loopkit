@@ -16,7 +16,8 @@ Uses only read-only `gh api` calls and reports PASS/FAIL for: `main` and `stagin
 The human starts the agent from the repo checkout with the bot token in the environment (the agent never reads it from disk):
 ```bash
 cd ~/work/<repo>
-export GH_BOT_TOKEN="<fine-grained bot token>"   # human pastes or loads it; agents never do
+export GH_BOT_TOKEN="<bot token>"   # optional: human pastes or loads it; agents never do. Without it,
+                                    # bot-merge.sh uses the ambient gh login (must be the bot, Write not Admin)
 claude "Use the improvement-loop skill on this repo. Run ID: <repo>-001. Start at Phase 1 (Plan)."
 # or, to lead with agy:
 agy "Use the improvement-loop skill on this repo. Run ID: <repo>-001. Start at Phase 1 (Plan)."
@@ -41,12 +42,12 @@ Run from the repo checkout. It is **report-only** (never merges, never edits) an
 It checks, in order:
 1. The PR targets `staging` and is open
 2. CI checks on the PR are green (`gh pr checks`)
-3. `make test` passes (lint + pytest + pip-audit + noqa-count + golden; see `Makefile.template`)
+3. `make check` passes (the one gate command and required CI check: lint, then the tests; see `Makefile.template`). A Makefile without a `check:` target fails
 4. `noqa-count.sh staging`: `# noqa` / `# type: ignore` count has not increased
 5. `golden.sh golden`: golden cases pass
 6. The run's `.loop/runs/<run-id>/triage.md` exists and its `## FIX` section has no items (DEFER and DROP do not block)
 7. Zero unresolved PR review threads (GraphQL)
-8. The bot token is available for the merge
+8. The merge identity passes `bot-merge.sh --dry-run` (`GH_BOT_TOKEN`, else the ambient `gh` login: not the human, Write not Admin)
 
 Exit code `0` means Gate 1 would pass.
 
@@ -57,7 +58,7 @@ Only after `gate1-check.sh` passes:
 "$HOME/work/loopkit/bot-merge.sh" <PR>
 ```
 
-`bot-merge.sh` is the only script that uses the bot token. It reads `GH_BOT_TOKEN` (or `GITHUB_BOT_TOKEN`) from the environment, exported by whoever launches the loop, and never prints it. `GH_BOT_TOKEN` must be a **fine-grained** personal access token for the bot account: repository access limited to the app repos only, permissions limited to **Contents: write** and **Pull requests: write** (plus the read-only Metadata permission GitHub always adds), **no** Administration or other admin rights, and an expiry of **90 days or less**. It refuses PRs whose base is not `staging`, PRs that are not open, and tokens that belong to the human. If the token is missing or rejected it exits `3`: stop and open a `needs-human` + `human:secret` issue. Agents never open `~/homeserver/secrets/` or any `*.env` file, and never reference the token variables in shell commands (the `PreToolUse` hook blocks it).
+`bot-merge.sh` is the only script that uses the bot token. It reads `GH_BOT_TOKEN` (or `GITHUB_BOT_TOKEN`) from the environment, exported by whoever launches the loop, and never prints it. **Token rules** (checked by `loopkit/check-repo-rules.sh`): a **fine-grained** personal access token for the bot account is preferred: repository access limited to the app repos only, permissions limited to **Contents: write** and **Pull requests: write** (plus the read-only Metadata permission GitHub always adds), **no** Administration or other admin rights, and an expiry of **90 days or less**. A classic token is accepted (a WARN, not a FAIL) only if the bot account has Write, not Admin, on the repo and the token expires in 90 days or less; Admin rights or no expiry are a FAIL. If `GH_BOT_TOKEN` is not exported, `bot-merge.sh` merges as the ambient `gh` login, but only after checking that it is not the human (`CiaranMaloy`, or `LOOP_HUMAN_LOGIN`) and has Write, not Admin; otherwise it refuses (exit 4). It refuses PRs whose base is not `staging`, PRs that are not open, and identities that belong to the human or have Admin (exit `4`). If no identity works (token rejected, `gh` not logged in) it exits `3`: stop and open a `needs-human` + `human:secret` issue. Agents never open `~/homeserver/secrets/` or any `*.env` file, and never reference the token variables in shell commands (the `PreToolUse` hook blocks it).
 
 ### Deploy Staging, check it, notify the human
 The squash merge into `staging` triggers the human-owned `deploy-staging` workflow, which deploys Staging the same way production is deployed (the `homeserver-deploy` runner into the `openclaw-ciaran` VM, project `<app>-staging`, port `828N`). Then:
